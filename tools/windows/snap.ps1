@@ -24,9 +24,14 @@ function Snap($t) {
   $r = New-Object W+RECT; [W]::GetWindowRect($h, [ref]$r) | Out-Null
   $w = $r.R - $r.L; $hh = $r.B - $r.T
   $bmp = New-Object System.Drawing.Bitmap $w, $hh
-  $g = [System.Drawing.Graphics]::FromImage($bmp); [W]::SetWindowPos($h, [IntPtr](-1), 0, 0, 0, 0, 0x13) | Out-Null; Start-Sleep -Milliseconds 400
+  $g = [System.Drawing.Graphics]::FromImage($bmp)
+  if ($r.L -lt -10000) { # off the screen (CONKER_TEST_HIDDEN): Windows draws it for us
+    Start-Sleep -Milliseconds 300; $dc = $g.GetHdc(); [W]::PrintWindow($h, $dc, 2) | Out-Null; $g.ReleaseHdc($dc)
+  } else {
+  [W]::SetWindowPos($h, [IntPtr](-1), 0, 0, 0, 0, 0x13) | Out-Null; Start-Sleep -Milliseconds 400
   $g.CopyFromScreen($r.L, $r.T, 0, 0, $bmp.Size)
   [W]::SetWindowPos($h, [IntPtr](-2), 0, 0, 0, 0, 0x13) | Out-Null
+  }
   $bmp.Save("$Out\t$t.tmp.png"); $g.Dispose(); $bmp.Dispose()
   Move-Item -Force "$Out\t$t.tmp.png" "$Out\t$t.png"; "t=$t saved"
 }

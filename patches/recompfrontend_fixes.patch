@@ -1,0 +1,102 @@
+--- a/recompinput/src/input_events.cpp
++++ b/recompinput/src/input_events.cpp
+@@ -188,6 +188,10 @@
+         }
+         break;
+     case SDL_EventType::SDL_CONTROLLERSENSORUPDATE:
++        // Still queued from a controller that has been unplugged since: its state is gone.
++        if (recompinput::get_controller_from_joystick_id(event->csensor.which) == nullptr) {
++            break;
++        }
+         if (event->csensor.sensor == SDL_SensorType::SDL_SENSOR_ACCEL) {
+             // Convert acceleration to g's.
+             float x = event->csensor.data[0] / SDL_STANDARD_GRAVITY;
+--- a/recompinput/src/input_state.cpp
++++ b/recompinput/src/input_state.cpp
+@@ -57,7 +57,9 @@
+ 
+     // Read the deltas while resetting them to zero.
+     {
+-        std::lock_guard lock{ InputState.pending_input_mutex };
++        // The list of controllers too: one unplugged during this loop took its entry away from under it, and the game
++        // hung or crashed (a controller on a loose cable, connecting and disconnecting).
++        std::scoped_lock lock{ InputState.controllers_mutex, InputState.pending_input_mutex };
+ 
+         for (auto &state_pair : InputState.controller_states) {
+             ControllerState &state = state_pair.second;
+@@ -303,8 +305,11 @@
+             return;
+         }
+         SDL_JoystickID joystick_id = SDL_JoystickInstanceID(SDL_GameControllerGetJoystick(player.controller));
+-        ControllerState &state = get_controller_state(joystick_id);
+-        cur_rotation_delta = state.rotation_delta;
++        std::lock_guard lock{ InputState.controllers_mutex };
++        auto it = InputState.controller_states.find(joystick_id);
++        if (it != InputState.controller_states.end()) {
++            cur_rotation_delta = it->second.rotation_delta;
++        }
+     }
+ 
+     *x = cur_rotation_delta[0] * sensitivity;
+@@ -405,8 +410,13 @@
+ }
+ 
+ void recompinput::add_rotation_deltas(SDL_JoystickID joystick_id, float rot_x, float rot_y) {
+-    std::lock_guard lock{ InputState.pending_input_mutex };
+-    ControllerState &state = InputState.controller_states[joystick_id];
++    std::scoped_lock lock{ InputState.controllers_mutex, InputState.pending_input_mutex };
++    // Movement can still arrive from a controller that was just unplugged: it isn't listed again for it.
++    auto it = InputState.controller_states.find(joystick_id);
++    if (it == InputState.controller_states.end()) {
++        return;
++    }
++    ControllerState &state = it->second;
+     state.pending_rotation_delta[0] += rot_x;
+     state.pending_rotation_delta[1] += rot_y;
+ }
+--- a/recompui/include/recompui/recompui.h
++++ b/recompui/include/recompui/recompui.h
+@@ -113,6 +113,8 @@
+     Rml::Element* get_child_by_tag(Rml::Element* parent, const std::string& tag);
+ 
+     void queue_image_from_bytes_rgba32(const std::string &src, const std::vector<char> &bytes, uint32_t width, uint32_t height);
++    // Adds a font face from a font file in memory, once the UI is running.
++    bool load_font_from_memory(const std::string &family, std::vector<uint8_t> font);
+     void queue_image_from_bytes_file(const std::string &src, const std::vector<char> &bytes);
+     void release_image(const std::string &src);
+ 
+--- a/recompui/src/base/ui_state.cpp
++++ b/recompui/src/base/ui_state.cpp
+@@ -1002,6 +1002,15 @@
+     return ui_state->context->CreateDocument();
+ }
+ 
++bool recompui::load_font_from_memory(const std::string &family, std::vector<uint8_t> font) {
++    // RmlUi reads from the bytes for as long as it runs.
++    static std::vector<std::unique_ptr<std::vector<uint8_t>>> fonts;
++    std::lock_guard lock{ui_state_mutex};
++    const auto& kept = fonts.emplace_back(std::make_unique<std::vector<uint8_t>>(std::move(font)));
++    return Rml::LoadFontFace(Rml::Span<const Rml::byte>(kept->data(), kept->size()), family,
++        Rml::Style::FontStyle::Normal, Rml::Style::FontWeight::Normal, false);
++}
++
+ void recompui::queue_image_from_bytes_file(const std::string &src, const std::vector<char> &bytes) {
+     ui_state->render_interface.queue_image_from_bytes_file(src, bytes);
+ }
+--- a/recompui/src/config/ui_config_tab_graphics.cpp
++++ b/recompui/src/config/ui_config_tab_graphics.cpp
+@@ -344,10 +344,11 @@
+             config.add_enum_option(
+                 graphics::options::api_option,
+                 "Graphics API",
+-                "Selects the graphics API to use.",
++                "Which graphics system draws the game. <recomp-color primary>Auto</recomp-color> picks the best one for your graphics card. "
++                "If the game crashes, freezes or stays black, try another one. "
++                "<recomp-color primary>Takes effect the next time you start the game.</recomp-color>",
+                 graphics_api_options,
+-                ultramodern::renderer::GraphicsApi::Auto,
+-                true
++                ultramodern::renderer::GraphicsApi::Auto
+             );
+ 
+             config.add_enum_option(

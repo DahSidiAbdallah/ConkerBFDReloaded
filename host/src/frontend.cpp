@@ -9,6 +9,7 @@
 #include <cctype>
 #include <filesystem>
 #include <map>
+#include <ctime>
 #include <random>
 #include <mutex>
 #include <chrono>
@@ -92,7 +93,8 @@ namespace {
     // The choices of Launcher Poster (settings.cpp) in order; the one after them, Random, picks one each start.
     // (tools/launcher_art: hero_posters.py makes king..berri, poster_previews.py their pictures for the setting.)
     constexpr const char* poster_folders[] = { "poster", "poster_old", "poster_king", "poster_chainsaw", "poster_dollar",
-        "poster_panther", "poster_three", "poster_gregg", "poster_berri" };
+        "poster_panther", "poster_three", "poster_gregg", "poster_berri", "poster_christmas" };
+    constexpr size_t christmas_poster = 9;
     recompui::Element* poster_holder = nullptr;
     uint32_t poster_choice = 0;   // the setting the poster shown follows
     size_t poster_shown = SIZE_MAX;
@@ -176,6 +178,18 @@ namespace {
         poster_done = poster_pieces.empty();
     }
 
+    // December 18 to January 6: the Christmas poster shows instead of the first, and Random can pick it.
+    bool is_christmas() {
+        const std::time_t now = std::time(nullptr);
+        std::tm local{};
+#ifdef _WIN32
+        localtime_s(&local, &now);
+#else
+        localtime_r(&now, &local);
+#endif
+        return (local.tm_mon == 11 && local.tm_mday >= 18) || (local.tm_mon == 0 && local.tm_mday <= 6);
+    }
+
     // Shows the poster a Launcher Poster choice picks (Random: a different one than now).
     void show_poster(uint32_t choice) {
         size_t index = choice;
@@ -183,7 +197,10 @@ namespace {
             static std::mt19937 random{ std::random_device{}() };
             do {
                 index = random() % std::size(poster_folders);
-            } while (index == poster_shown);
+            } while (index == poster_shown || (index == christmas_poster && !is_christmas()));
+        }
+        else if (index == 0 && is_christmas()) {
+            index = christmas_poster;
         }
         poster_holder->clear_children();
         poster_pieces.clear();
@@ -270,6 +287,15 @@ namespace {
                     recompui::queue_image_from_bytes_file("?/conker/menu_" + std::string(name) + "_" + state, bytes);
                 }
             }
+        }
+    }
+
+    // Photo Mode's title and joystick (photo_mode.cpp), in the pause screen's look.
+    void load_photo_mode_pictures() {
+        for (const char* name : { "photo_mode", "stick_l", "stick_c", "stick_r" }) {
+            std::ifstream in(recompui::file::get_asset_path((std::string("menu/") + name + ".png").c_str()), std::ios::binary);
+            std::vector<char> bytes((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
+            if (!bytes.empty()) recompui::queue_image_from_bytes_file(std::string("?/conker/") + name, bytes);
         }
     }
 
@@ -496,7 +522,13 @@ namespace {
 #else
         const Uint32 flags = SDL_WINDOW_RESIZABLE | SDL_WINDOW_VULKAN; // RT64 draws with Vulkan through SDL
 #endif
-        window = SDL_CreateWindow(conker::program_name, SDL_WINDOWPOS_CENTERED, SDL_WINDOWPOS_CENTERED, 1600, 900, flags);
+        // Testing: CONKER_TEST_HIDDEN=1 keeps the window off the screen and never brings it to the front.
+        int position = SDL_WINDOWPOS_CENTERED;
+        if (std::getenv("CONKER_TEST_HIDDEN") != nullptr) {
+            SDL_SetHint("SDL_WINDOW_NO_ACTIVATION_WHEN_SHOWN", "1");
+            position = -20000;
+        }
+        window = SDL_CreateWindow(conker::program_name, position, position, 1600, 900, flags);
         if (window == nullptr) {
             std::fprintf(stderr, "[frontend] SDL_CreateWindow failed: %s\n", SDL_GetError());
             return {};
@@ -519,6 +551,11 @@ namespace {
         conker::pad_mappings::update();
         refresh_connected_controllers();
         conker::fps_counter::update();
+        // Testing: the hidden window stays drawn when everything is minimized (Show Desktop).
+        static const bool test_hidden = std::getenv("CONKER_TEST_HIDDEN") != nullptr;
+        if (test_hidden && (SDL_GetWindowFlags(window) & SDL_WINDOW_MINIMIZED) != 0) {
+            SDL_RestoreWindow(window);
+        }
         conker::photo::update_ui();
         conker::crosshair::update();
         conker::qol::update();
@@ -693,6 +730,7 @@ namespace {
         launcher_game_id = game.game_id;
         rom_button_name = button_name(rom_title(stored_rom_path(game.game_id)));
         load_button_pictures();
+        load_photo_mode_pictures();
         menu_buttons.clear();
         const std::string names[] = { "start_game", "controls", "settings", "mods", rom_button_name, "exit" };
         for (size_t i = 0; i < std::size(entries); i++) {
@@ -790,6 +828,7 @@ namespace {
             if (cx != 0.0f) *buttons &= (uint16_t)~(c_left | c_right);
             if (cy != 0.0f) *buttons &= (uint16_t)~(c_up | c_down);
         }
+        conker::look_aim::shape_stick(controller, x, y);
         if (controller == 0) {
             conker::photo::filter_input(buttons, x, y);
         }

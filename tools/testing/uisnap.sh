@@ -24,7 +24,7 @@ trap 'exit 130' INT TERM HUP
 taskkill.exe /F /IM ConkerBFDReloaded.exe >/dev/null 2>&1; sleep 1
 before=$(wc -c < "$W/host/build/crash.log" 2>/dev/null || echo 0)
 args=""; [ -n "${GAME:-}" ] && args="--seconds $((run + 30))"
-(cmd.exe /c "set CONKER_SKIP_INTRO=1&& set CONKER_TEST_SETTINGS=${TAB:-}&& C:\\ConkerRecompWin\\host\\build\\ConkerBFDReloaded.exe $args > C:\\ConkerRecompWin\\snaps\\ui\\$name\\run.log 2>&1" >/dev/null 2>&1 &)
+(cmd.exe /c "set CONKER_TEST_HIDDEN=1&& set CONKER_SKIP_INTRO=1&& set CONKER_TEST_SETTINGS=${TAB:-}&& C:\\ConkerRecompWin\\host\\build\\ConkerBFDReloaded.exe $args > C:\\ConkerRecompWin\\snaps\\ui\\$name\\run.log 2>&1" >/dev/null 2>&1 &)
 [ -n "$snaps" ] && (timeout $((run + 10)) powershell.exe -NoProfile -ExecutionPolicy Bypass -File 'C:\ConkerRecompWin\snap.ps1' -Proc ConkerBFDReloaded -AtList "$snaps" -Out "C:\\ConkerRecompWin\\snaps\\ui\\$name" >/dev/null 2>&1 &)
 sleep "$run"
 if tasklist.exe | grep -qi ConkerBFDReloaded; then echo "still running"; else echo "NOT RUNNING (crashed or quit)"; fi

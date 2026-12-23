@@ -33,8 +33,20 @@
 // from it: back the way he walked off, or toward the edge's point from where he is. The game's own
 // grab spots, outside such a fall, are left alone.
 //
+// Coming down from a jump there's no edge he crossed, the search seldom finds the one ahead of him
+// (it has to be within those 21 units at just the right moment) and never an object's. So then the
+// ground ahead is looked at, as the camera does under its eye: a flat top his hands are level with,
+// with a real drop on his side of it. Its edge is measured to his left and right as well, so that he
+// hangs square to it, and corners' tips are left alone. An edge the search did find in a jump gets the
+// same two checks: a real drop under him, and that he isn't moving away from it.
+//
 // One catch per fall: once he has hung, letting go or dropping doesn't catch again until he's back
 // on the ground (otherwise letting go took several presses).
+//
+// The edge can go: a crate that hops about (Windy, in front of the barn) left him hanging in the air
+// where it had been, or pushed him up still holding on. So while he hangs, his hands need a top to
+// hold; without one, he lets go. Only where there was one to begin with: some of the game's own grab
+// spots aren't ground.
 //
 // A safety net: hanging (0x42), climbing up (0x40) and hopping up (0xEA) never take him down, so if
 // he's been in them a while and has slid down well below where he was, he's holding on to nothing (a
@@ -88,6 +100,10 @@ namespace {
         bool caught = false;        // he has hung since he was last on the ground
         bool nothing_to_hold = false; // the edge he walked off wasn't over a real drop (below)
         bool opened = false;        // the search was opened up in this fall
+        bool jumped = false;        // this frame: coming down from a jump
+        bool position_known = false; // where he was in the last frame of a jump, and how he moved since
+        float position[2] = {};
+        float moved[2] = {};
     } fall;
 
     float real(uint8_t* rdram, int32_t address) {
@@ -121,7 +137,47 @@ namespace {
         int32_t since = 0;
         float highest = 0.0f;
         bool release_ready = false; // B has been released during this hold
+        bool edge_seen = false;     // the edge he holds is one that can be checked (below)
+        int edge_gone = 0;          // for how many frames it hasn't been there
     } hold;
+
+    constexpr float pi = 3.14159265f;
+
+    void stop(uint8_t* rdram) {
+        MEM_W(0, (gpr)(player + 0x3C)) = 0;
+        MEM_W(0, (gpr)(player + 0x44)) = 0;
+        MEM_W(0, (gpr)(player + 0x1F4)) = 0;
+    }
+
+    // The ground heights are asked in the middle of his own collision, whose results are kept.
+    struct KeepResults {
+        static constexpr int32_t from = (int32_t)0x800CBD80, words = 0x80 / 4;
+        uint8_t* rdram;
+        int32_t kept[words];
+        explicit KeepResults(uint8_t* r) : rdram(r) {
+            for (int i = 0; i < words; i++) kept[i] = MEM_W(4 * i, (gpr)from);
+        }
+        ~KeepResults() {
+            for (int i = 0; i < words; i++) MEM_W(4 * i, (gpr)from) = kept[i];
+        }
+    };
+
+    // He hangs 79 below a top just ahead of him: whether it's (still) there.
+    constexpr float hands_above = 79.0f, hands_off_by = 22.0f;
+    constexpr int gone_after = 3; // frames
+    bool edge_at_hands(uint8_t* rdram, recomp_context* ctx, bool debug) {
+        const KeepResults keep(rdram);
+        const float x = real(rdram, player + 0x14), y = real(rdram, player + 0x18), z = real(rdram, player + 0x1C);
+        const float facing = (float)(uint16_t)MEM_HU(0, (gpr)(player + 0x76)) * 2.0f * pi / 65536.0f;
+        for (float d = 10.0f; d <= 50.0f; d += 8.0f) {
+            const float top = conker::ground_height(rdram, ctx, x + std::cos(facing) * d, y + 170.0f, z - std::sin(facing) * d);
+            if (debug) std::printf(" %.0f:%.0f", d, top - y);
+            if (std::fabs(top - y - hands_above) <= hands_off_by) {
+                return true;
+            }
+        }
+        return false;
+    }
 }
 
 extern "C" void func_1505E650(uint8_t* rdram, recomp_context* ctx); // the game: set an object's animation
@@ -131,10 +187,12 @@ extern "C" void func_1505E650(uint8_t* rdram, recomp_context* ctx); // the game:
 extern "C" void conker_ledge_grab_watchdog(uint8_t* rdram, recomp_context* ctx) {
     const uint16_t anim = animation(rdram);
     const bool holding = anim == hanging_animation || anim == climbing_animation || anim == hopping_animation;
-    if (!holding || !conker::qol::ledge_grab()) {
+    if (!holding) {
         hold.on = false;
         return;
     }
+    // Also with the setting off: the game's own holds are left hanging in the air just the same. Only the rest is the setting's.
+    const bool ours = conker::qol::ledge_grab();
     constexpr uint16_t button_b = 0x4000;
     const bool b_down = (conker::qol::get_player_buttons() & button_b) != 0;
     const int32_t timer = MEM_W(0, (gpr)(int32_t)0x800E0A90);
@@ -142,12 +200,27 @@ extern "C" void conker_ledge_grab_watchdog(uint8_t* rdram, recomp_context* ctx) 
     if (!hold.on || timer < hold.since) {
         hold = { true, timer, y };
     }
+    static const bool debug = std::getenv("CONKER_GRAB_DEBUG") != nullptr;
+    if (debug && timer % 15 == 0) {
+        std::printf("[hold] %.2fs anim %02X flags %02X at %.1f %.1f %.1f facing %04X ground %.1f vy %.1f\n", conker::testing::game_seconds(), anim, (uint32_t)MEM_W(0, (gpr)(player + 0x100)) >> 24,
+            real(rdram, player + 0x14), y, real(rdram, player + 0x1C), (uint16_t)MEM_HU(0, (gpr)(player + 0x76)), real(rdram, player + 0x180), real(rdram, player + 0x20));
+        std::printf("[tops]"); edge_at_hands(rdram, ctx, true); std::printf("\n");
+    }
+    bool nothing_held = false;
+    if (anim == hanging_animation) {
+        if (edge_at_hands(rdram, ctx, false)) {
+            hold.edge_seen = true;
+            hold.edge_gone = 0;
+        } else if (hold.edge_seen) {
+            nothing_held = ++hold.edge_gone >= gone_after;
+        }
+    }
     // Require a fresh press after hanging, not an attack held while catching the edge.
     // Climbing and hopping keep their original controls.
-    const bool release_pressed = anim == hanging_animation && hold.release_ready && b_down;
+    const bool release_pressed = ours && anim == hanging_animation && hold.release_ready && b_down;
     hold.release_ready = anim == hanging_animation && !b_down;
     hold.highest = std::max(hold.highest, y);
-    if (!release_pressed && (timer - hold.since < stuck_after || hold.highest - y < stuck_sink)) {
+    if (!release_pressed && !nothing_held && (!ours || timer - hold.since < stuck_after || hold.highest - y < stuck_sink)) {
         return;
     }
     // Let go: the falling animation, in the air as when walking off, no speed left over.
@@ -164,7 +237,9 @@ extern "C" void conker_ledge_grab_watchdog(uint8_t* rdram, recomp_context* ctx) 
     set_real(rdram, player + 0x1CC, y); // a fall from here, not from the ledge
     fall.caught = true;
     hold.on = false;
-    if (!release_pressed) {
+    if (nothing_held) {
+        if (debug) std::printf("[grab] %.2fs let go: the edge he held is gone\n", conker::testing::game_seconds());
+    } else if (!release_pressed) {
         std::printf("[grab] safety net: let go after sliding %.0f below the hold (animation %02X)\n", hold.highest - y, anim);
     }
 }
@@ -183,6 +258,7 @@ extern "C" void conker_ledge_grab_mask(uint8_t* rdram, recomp_context* ctx) {
         return;
     }
     fall.walked_off = false;
+    fall.jumped = false;
     const uint8_t flags = (uint8_t)((uint32_t)MEM_W(0, (gpr)(player + 0x100)) >> 24);
     const float x = real(rdram, player + 0x14), z = real(rdram, player + 0x1C);
     if (flags == 0x01) { // on the ground
@@ -193,6 +269,8 @@ extern "C" void conker_ledge_grab_mask(uint8_t* rdram, recomp_context* ctx) {
         fall.caught = false;
         fall.nothing_to_hold = false;
         fall.opened = false;
+        fall.position_known = false;
+        fall.moved[0] = fall.moved[1] = 0.0f;
         fall.facing = (uint16_t)MEM_HU(0, (gpr)(player + 0x76));
         return;
     }
@@ -206,7 +284,16 @@ extern "C" void conker_ledge_grab_mask(uint8_t* rdram, recomp_context* ctx) {
     // Coming down from a jump (0x00; the tail spin too): any edge level with his hands. Clearing the
     // edge, he lands on top as usual; just short of it, he catches it. Not on the way up (+0x20, his
     // vertical speed, above zero), and low steps never come level with his hands.
-    if (flags == 0x00 && vertical_speed < 0.0f) {
+    static const bool any_fall = std::getenv("CONKER_TEST_GRAB_JUMP") != nullptr; // testing: any fall counts as one
+    if ((flags == 0x00 || (any_fall && (flags == 0x10 || flags == 0x11))) && vertical_speed < 0.0f) {
+        fall.jumped = true;
+        if (fall.position_known && (x != fall.position[0] || z != fall.position[1])) {
+            fall.moved[0] = x - fall.position[0];
+            fall.moved[1] = z - fall.position[1];
+        }
+        fall.position_known = true;
+        fall.position[0] = x;
+        fall.position[1] = z;
         ctx->r8 = 0;
         opened_search = true;
         fall.opened = true;
@@ -242,8 +329,6 @@ extern "C" void conker_ledge_grab_mask(uint8_t* rdram, recomp_context* ctx) {
 }
 
 namespace {
-    constexpr float pi = 3.14159265f;
-
     // Turns the found angle around if the game would turn him to face away from (tx, tz), the way to
     // the edge (above). A facing f looks along (cos f, -sin f); the game faces him the heading (+0x40)
     // + the found angle + 90 degrees.
@@ -264,6 +349,102 @@ namespace {
     }
 }
 
+namespace {
+    constexpr float hands_window[2] = { 58.0f, 100.0f }; // how far above him a top may be for his hands to be level with it (a frame's fall is up to 30)
+    constexpr float reach_ahead = 44.0f;   // the furthest its edge may be (he stops against a wall about 25 from it)
+    constexpr float flat_within = 4.0f;    // how much its height may vary
+    constexpr float hang_from_edge = 9.0f; // where he hangs, out from it
+    constexpr float square_width = 14.0f;  // how far to either side it's measured
+    constexpr float squarest = 0.9f;       // the most it may slant across the way he faces (about 40 degrees)
+
+    // An edge the search found in a jump: only with a real drop under him, and not one he's moving away from.
+    bool worth_holding(uint8_t* rdram, recomp_context* ctx, float top, bool debug) {
+        if (top - real(rdram, player + 0x180) < drop_under_hang) {
+            if (debug) std::printf("[grab] found: not taken, the ground is just under him (top %.1f, ground %.1f)\n", top, real(rdram, player + 0x180));
+            return false;
+        }
+        const float moved = std::hypot(fall.moved[0], fall.moved[1]);
+        if (moved < 2.0f) {
+            return true;
+        }
+        // Which way the edge is: where the ground around him is as high as it.
+        const KeepResults keep(rdram);
+        const float x = real(rdram, player + 0x14), z = real(rdram, player + 0x1C);
+        float to[2] = {};
+        for (int i = 0; i < 8; i++) {
+            const float a = (float)i * pi / 4.0f, dx = std::cos(a), dz = std::sin(a);
+            if (std::fabs(conker::ground_height(rdram, ctx, x + dx * 28.0f, top + 40.0f, z + dz * 28.0f) - top) < 12.0f) {
+                to[0] += dx;
+                to[1] += dz;
+            }
+        }
+        const float length = std::hypot(to[0], to[1]);
+        if (length > 0.5f && to[0] * fall.moved[0] + to[1] * fall.moved[1] < -0.3f * length * moved) {
+            if (debug) std::printf("[grab] found: not taken, he's moving away from it\n");
+            return false;
+        }
+        return true;
+    }
+
+    struct Ahead {
+        float top, distance, dx, dz;
+    };
+
+    // An edge ahead of him, his hands level with its top.
+    bool look_ahead(uint8_t* rdram, recomp_context* ctx, Ahead& found, bool debug) {
+        const KeepResults keep(rdram);
+        const float x = real(rdram, player + 0x14), y = real(rdram, player + 0x18), z = real(rdram, player + 0x1C);
+        const float facing = (float)(uint16_t)MEM_HU(0, (gpr)(player + 0x76)) * 2.0f * pi / 65536.0f;
+        const float dx = std::cos(facing), dz = -std::sin(facing);
+        const auto level = [&](float top) { return top > y + hands_window[0] && top < y + hands_window[1]; };
+        // The height ahead and to the side; from above his head, so a low ceiling's top doesn't count.
+        const auto height = [&](float ahead, float side) {
+            return conker::ground_height(rdram, ctx, x + dx * ahead - dz * side, y + 170.0f, z + dz * ahead + dx * side);
+        };
+        // How far the edge is on a line ahead, to within a unit; negative: there's none.
+        const auto edge = [&](float side, float& top) {
+            float before = 0.0f, past = -1.0f;
+            for (float d = 11.0f; d <= reach_ahead + square_width; d += 11.0f) {
+                const float h = height(d, side);
+                if (level(h)) {
+                    top = h;
+                    past = d;
+                    break;
+                }
+                before = d;
+            }
+            if (past < 0.0f) {
+                return -1.0f;
+            }
+            while (past - before > 1.0f) {
+                const float middle = (before + past) * 0.5f;
+                (level(height(middle, side)) ? past : before) = middle;
+            }
+            return past;
+        };
+        float top = 0.0f, top_left = 0.0f, top_right = 0.0f;
+        const float distance = edge(0.0f, top);
+        if (distance < 0.0f || distance > reach_ahead) {
+            return false;
+        }
+        if (top - real(rdram, player + 0x180) < drop_under_hang || std::fabs(height(distance + 12.0f, 0.0f) - top) > flat_within) {
+            if (debug) std::printf("[grab] ahead: not taken, top %.1f ground under him %.1f\n", top, real(rdram, player + 0x180));
+            return false;
+        }
+        const float left = edge(-square_width, top_left), right = edge(square_width, top_right);
+        const float slant = (right - left) / (2.0f * square_width);
+        if (left < 0.0f || right < 0.0f || std::fabs(slant) > squarest || std::fabs(top_left - top) > flat_within || std::fabs(top_right - top) > flat_within) {
+            if (debug) std::printf("[grab] ahead: not taken, a corner or a slope (%.1f %.1f %.1f)\n", left, distance, right);
+            return false;
+        }
+        // Square to it: the edge runs along (side, ahead) = (1, slant).
+        const float length = std::sqrt(1.0f + slant * slant);
+        const float ahead = 1.0f / length, side = -slant / length;
+        found = { top, distance, dx * ahead - dz * side, dz * ahead + dx * side };
+        return true;
+    }
+}
+
 // func_1504CB98 at 0x15050ACC, about to read the grab search's results: walked off an object (a
 // crate, a box) the search can't see, the edge he crossed is handed over once his hands reach it.
 extern "C" void conker_ledge_grab_found(uint8_t* rdram, recomp_context* ctx) {
@@ -278,19 +459,48 @@ extern "C" void conker_ledge_grab_found(uint8_t* rdram, recomp_context* ctx) {
     if (!conker::qol::ledge_grab() || fall.caught || !fall.opened) {
         return;
     }
+    const float result = real(rdram, found_edge_b) != none_found ? real(rdram, found_edge_b) : real(rdram, found_edge_a);
+    if (fall.jumped && result != none_found && !worth_holding(rdram, ctx, result + hang_result_below_top, debug)) {
+        set_real(rdram, found_edge_a, none_found);
+        set_real(rdram, found_edge_b, none_found);
+        return;
+    }
     if (real(rdram, found_edge_b) != none_found) {
         // The search found an edge: the game's own hang, facing the edge (above).
         if (fall.walked_off && fall.first_air_seen) {
             face_the_edge(rdram, fall.last_ground[0] - fall.first_air[0], fall.last_ground[1] - fall.first_air[1], 0.5f, debug);
         } else {
-            face_the_edge(rdram, real(rdram, found_x) - real(rdram, player + 0x14), real(rdram, found_z) - real(rdram, player + 0x1C), 4.0f, debug);
+            const float to[2] = { real(rdram, found_x) - real(rdram, player + 0x14), real(rdram, found_z) - real(rdram, player + 0x1C) };
+            face_the_edge(rdram, to[0], to[1], 4.0f, debug);
+            stop(rdram);
         }
         return;
     }
     if (real(rdram, found_edge_a) != none_found) {
+        if (fall.jumped) {
+            stop(rdram);
+        }
         return; // the search found an edge: the game's own
     }
-    if (!fall.walked_off || !fall.first_air_seen || fall.nothing_to_hold) {
+    if (!fall.walked_off) {
+        Ahead ahead;
+        if (!fall.jumped || !look_ahead(rdram, ctx, ahead, debug)) {
+            return;
+        }
+        const float x = real(rdram, player + 0x14), z = real(rdram, player + 0x1C);
+        const float facing = (float)(uint16_t)MEM_HU(0, (gpr)(player + 0x76)) * 2.0f * pi / 65536.0f;
+        set_real(rdram, found_edge_b, ahead.top - hang_result_below_top);
+        set_real(rdram, found_angle_b, std::atan2(-ahead.dz, ahead.dx) * 180.0f / pi - 90.0f - real(rdram, player + 0x40));
+        set_real(rdram, found_x, x + std::cos(facing) * ahead.distance - ahead.dx * hang_from_edge);
+        set_real(rdram, found_z, z - std::sin(facing) * ahead.distance - ahead.dz * hang_from_edge);
+        stop(rdram);
+        if (debug) {
+            std::printf("[grab] %.2fs caught the edge ahead: top %.1f, %.1f away, he's at %.1f, ground %.1f\n", conker::testing::game_seconds(), ahead.top, ahead.distance,
+                real(rdram, player + 0x18), real(rdram, player + 0x180));
+        }
+        return;
+    }
+    if (!fall.first_air_seen || fall.nothing_to_hold) {
         return;
     }
     const float top = real(rdram, player + 0x1CC);

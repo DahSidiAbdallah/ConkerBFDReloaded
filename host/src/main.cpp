@@ -50,6 +50,7 @@ extern "C" {
 extern "C" void recomp_entrypoint(uint8_t* rdram, recomp_context* ctx);
 // The audio microcode, recompiled by RSPRecomp (recomp/audio_ucode.toml).
 RspExitReason conker_audio_ucode(uint8_t* rdram, uint32_t ucode_addr);
+extern "C" void (*volatile rt64_conker_graphics_lost)(); // RT64 (rt64_buffer_uploader.cpp, patches/rt64_compat.patch)
 
 namespace {
     const std::u8string game_id = u8"conker.n64.us.1.0";
@@ -96,6 +97,33 @@ namespace {
         return EXCEPTION_CONTINUE_SEARCH;
     }
 #endif
+
+    // RT64's buffer upload thread (patches/rt64_compat.patch): the graphics driver gave no memory to draw with, as when
+    // it was reset or ran out of memory (issue #52). Nothing can be drawn any more, so it's said, in crash.log and in a
+    // message, instead of crashing. Saves are written as they're made, so nothing saved is lost.
+    void graphics_lost() {
+        static std::atomic<bool> told{false};
+        if (told.exchange(true)) {
+            for (;;) std::this_thread::sleep_for(std::chrono::seconds(1));
+        }
+        const char* text = "The graphics driver stopped working, or ran out of memory, so the game has to close.\n\n"
+            "Your saves are safe. If it happens again: update your graphics driver, lower Settings > Graphics > Resolution, "
+            "switch off texture packs, or try another Graphics API there.";
+        std::fprintf(stderr, "[host] graphics lost: no memory to upload to\n");
+#ifdef _WIN32
+        wchar_t exe[MAX_PATH];
+        GetModuleFileNameW(nullptr, exe, MAX_PATH);
+        if (FILE* log = _wfopen((std::filesystem::path(exe).parent_path() / "crash.log").c_str(), L"a")) {
+            std::fprintf(log, "[host] graphics lost: the driver gave no memory to upload to (reset, or out of memory)\n");
+            std::fclose(log);
+        }
+        MessageBoxA(nullptr, text, "Conker's Bad Fur Day: Reloaded", MB_OK | MB_ICONERROR | MB_SETFOREGROUND | MB_TOPMOST);
+#else
+        std::fprintf(stderr, "%s\n", text);
+        std::this_thread::sleep_for(std::chrono::seconds(1)); // (a save being written gets done)
+#endif
+        std::_Exit(1);
+    }
 
     // Conker runs with the FPU's FR bit set (32 independent float registers), which
     // Rare's hand-written math relies on; the boot code's own write is patched out.
@@ -232,6 +260,7 @@ int main(int argc, char** argv) {
 #ifdef _WIN32
     SetUnhandledExceptionFilter(crash_handler);
 #endif
+    rt64_conker_graphics_lost = graphics_lost;
     std::filesystem::path rom_path;
     int seconds = 0;
     for (int i = 1; i < argc; i++) {

@@ -90,8 +90,14 @@ Mouse aiming and camera, gyro aiming on supported controllers, bindable mouse bu
 speech bubbles and menus that show your keys when you play with the keyboard.
 
 #### Aiming Crosshair
-A red dot in the middle of the screen when Conker aims a gun that shoots straight (the shotgun, the magnum), and
-none for thrown things, which fly in an arc. The sniper scope keeps its own crosshair.
+A crosshair in the middle of the screen when Conker aims a gun that shoots straight (the shotgun, the magnum), and
+none for thrown things, which fly in an arc. Pick a dot, a cross or a circle, and its colour. The sniper scope keeps
+its own crosshair.
+
+#### Graphics Effects
+Soft **Shadows**, **Ambient Occlusion**, **Reflections** on water and metal, **Light Glow** from fire, lamps and lava,
+**Depth of Field** and **Motion Blur**. They're on in Modern, off in Classic, and each has its own switch on the
+Graphics tab. They're not used in split screen.
 
 #### Hold to Skip Cutscenes
 Hold L (on the keyboard, the key you've set for L) to skip any cutscene, even the first time and the ones the
@@ -99,8 +105,8 @@ original never lets you skip. A ring fills while you hold, so you can't skip by 
 
 #### Photo Mode (experimental)
 Press **P** (or hold **L** and press **D-pad Down**) while playing: the game freezes, the HUD hides and the camera
-is yours. Pose Conker (his idle fidgets or the drunk sway), give him a hat or something to hold from the game's own
-(army helmet, gas mask, mohawks, the wolf hat, shotgun, bazooka…), hide him, and set the lens, tilt, a filter and a
+is yours. Pose Conker (his idle fidgets or the drunk sway), change his face, give him a hat or something to hold from the game's own
+(army helmet, gas mask, mohawks, the wolf hat, shotgun, bazooka…) or a Santa hat, hide him, and set the lens, tilt, a filter and a
 vignette. Pictures are saved full size in the Photos folder next to your settings. The hints show your own buttons
 or keys. On or off on the Conker tab.
 
@@ -110,7 +116,7 @@ or keys. On or off on the Conker tab.
 * Separate Music, Sound Effects and Speech volumes.
 * **Conker's Detail:** Conker stays on his most detailed model at any camera distance.
 * Pause when you alt-tab.
-* **Launcher Poster:** pick the launcher's picture from 9 designs (with a preview), or a random one each start.
+* **Launcher Poster:** pick the launcher's picture from 10 designs (with a preview), or a random one each start.
 
 #### Accessibility
 Toggle instead of hold for R-Look and crouch, walk with L (hold or toggle), **Ledge Grab** (catch the edge when
@@ -193,6 +199,7 @@ Start it once from a terminal with `./ConkerBFDReloaded --rom /path/to/conker.z6
   The original ROM is fine.
 * Photo Mode is experimental: frozen in the middle of his yo-yo trick, Conker can show a long orange line behind
   him (the yo-yo's string), and some hats or items can sit oddly in some poses.
+* Light Glow: lava only lights its surroundings in the lava arena so far.
 * Not tested everywhere yet: Linux on real hardware, frame rates above 60, rumble, gyro and multiplayer,
   Face Where the Camera Looks with the shotgun, and the German and Russian translations.
 

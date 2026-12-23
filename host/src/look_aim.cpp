@@ -131,6 +131,9 @@ namespace {
     namespace options {
         const std::string stick_response = "look_stick_response";
         const std::string stick_invert = "look_stick_invert";
+        // Ours: how fast the stick aims, and how small pushes of it count.
+        const std::string stick_speed = "aim_stick_speed";
+        const std::string stick_fine = "aim_stick_fine";
         const std::string mouse_response = "look_mouse_response";
         const std::string gyro_response = "look_gyro_response";
         const std::string mouse_invert = "look_mouse_invert";
@@ -156,6 +159,11 @@ namespace {
     template <typename T>
     T option(const std::string& id) {
         return static_cast<T>(std::get<uint32_t>(recompui::config::get_general_config().get_option_value(id)));
+    }
+
+    // Stick: Aiming Speed, 1 the game's.
+    float stick_speed() {
+        return (float)(std::get<double>(recompui::config::get_general_config().get_option_value(options::stick_speed)) / 100.0);
     }
 
     void apply_invert(Invert invert, float& x, float& y) {
@@ -224,6 +232,19 @@ void conker::look_aim::add_options(recomp::config::Config& config) {
         "Inverts the stick in R-Look (hold R and look around) and in the second aiming mode (e.g. the sniper scope, the magnum, throwables), separately from the mouse and gyro. <recomp-color primary>Invert Y</recomp-color> is the default and matches the original game: pushing the stick up looks down.",
         invert, Invert::Y);
 
+    config.add_number_option(options::stick_speed, "Stick: Aiming Speed",
+        "How fast the stick turns your aim, in R-Look and with every weapon. <recomp-color primary>100</recomp-color> matches "
+        "the original game.",
+        50.0, 200.0, 5.0, 0, true, 100.0);
+    static const std::vector<recomp::config::ConfigOptionEnumOption> on_off = {
+        { Toggle::Off, "Off", "Off" }, { Toggle::On, "On", "On" },
+    };
+    config.add_enum_option(options::stick_fine, "Stick: Fine Aiming",
+        "Small pushes of the stick aim more slowly, so it's easier to line up a shot, and a full push still turns as fast as "
+        "ever. Only while aiming: walking isn't affected."
+        "<br /><recomp-color primary>Off</recomp-color>: as in the original.",
+        on_off, Toggle::Off);
+
     config.add_percent_number_option(recompui::config::general::options::mouse_sensitivity, "Mouse: Sensitivity",
         "How fast the mouse turns the camera and aims, in R-Look (hold R and look around) and the second aiming mode "
         "(e.g. the sniper scope). <b>Zero turns mouse control off</b> and leaves the cursor free. "
@@ -289,7 +310,13 @@ bool conker::look_aim::move_while_shooting() {
 // by the stick's X each frame. While +0x84 of that struct is set (an enemy to lock on to: the shotgun's zombies),
 // it calls func_150639BC instead, which turns the aim straight toward the target, whatever the stick does. At
 // 0x15063A80, $t1 holds that flag, about to be tested: with the setting Off it reads as clear.
+// Stick: Aiming Speed: the stick's turn for the frame has just been stored (D_800CC2B2, an s16, $a1), before the
+// lock-on replaces it. (At 200% the stick's most, 80 * 200 * 2, still fits.)
 extern "C" void conker_aim_lock_on(uint8_t* rdram, recomp_context* ctx) {
+    if (const float speed = stick_speed(); speed != 1.0f) {
+        const gpr turn = (gpr)(int32_t)0x800CC2B2;
+        MEM_H(0, turn) = (int16_t)std::clamp(std::lround(MEM_H(0, turn) * speed), -32000l, 32000l);
+    }
     if (option<Toggle>(options::aim_lock_on) == Toggle::Off) {
         ctx->r9 = 0;
     }
@@ -370,6 +397,22 @@ bool conker::look_aim::swap_sticks_now(int player) {
     return since >= 0 && std::chrono::steady_clock::duration(since) < aim_linger;
 }
 
+// Stick: Fine Aiming (frontend.cpp's get_input): while the player aims, their stick's push (0 to 1) is bent so the
+// first half of it turns slowly; its direction and the full push are the same.
+void conker::look_aim::shape_stick(int player, float* x, float* y) {
+    if (player < 0 || player >= aim_players || option<Toggle>(options::stick_fine) != Toggle::On) {
+        return;
+    }
+    const int64_t since = std::chrono::steady_clock::now().time_since_epoch().count() - last_aim_ticks[player].load();
+    if (since < 0 || std::chrono::steady_clock::duration(since) >= aim_linger) {
+        return;
+    }
+    const float push = std::min(std::sqrt(*x * *x + *y * *y), 1.0f);
+    const float scale = 0.45f + 0.55f * push * push;
+    *x *= scale;
+    *y *= scale;
+}
+
 bool conker::look_aim::z_turns_aim(int player) {
     return (player >= 0) && (player < aim_players) && shotgun_aiming[player].load();
 }
@@ -407,26 +450,23 @@ namespace {
 // through the next one too) and at 0x15120A44 (every state). Turned around, it's a +.
 extern "C" void conker_look_stick_yaw_a(uint8_t* rdram, recomp_context* ctx) {
 #if defined(CONKER_RT64)
-    if (turn_stick_x()) {
-        ctx->f6.fl = ctx->f8.fl + ctx->f18.fl;  // 0x15120A10: sub.s $f6, $f8, $f18
-    }
+    const float turn = ctx->f18.fl * stick_speed();  // 0x15120A10: sub.s $f6, $f8, $f18
+    ctx->f6.fl = turn_stick_x() ? ctx->f8.fl + turn : ctx->f8.fl - turn;
 #endif
 }
 
 extern "C" void conker_look_stick_yaw_b(uint8_t* rdram, recomp_context* ctx) {
 #if defined(CONKER_RT64)
-    if (turn_stick_x()) {
-        ctx->f18.fl = ctx->f4.fl + ctx->f10.fl;  // 0x15120A40: sub.s $f18, $f4, $f10
-    }
+    const float turn = ctx->f10.fl * stick_speed();  // 0x15120A40: sub.s $f18, $f4, $f10
+    ctx->f18.fl = turn_stick_x() ? ctx->f4.fl + turn : ctx->f4.fl - turn;
 #endif
 }
 
 // The stick's pitch: target + stick y * scale, stored at 0x15120A98. Turned around, it's a -.
 extern "C" void conker_look_stick_pitch(uint8_t* rdram, recomp_context* ctx) {
 #if defined(CONKER_RT64)
-    if (turn_stick_y()) {
-        ctx->f10.fl = ctx->f6.fl - ctx->f8.fl;  // 0x15120A94: add.s $f10, $f6, $f8
-    }
+    const float turn = ctx->f8.fl * stick_speed();  // 0x15120A94: add.s $f10, $f6, $f8
+    ctx->f10.fl = turn_stick_y() ? ctx->f6.fl - turn : ctx->f6.fl + turn;
 #endif
 }
 
@@ -514,6 +554,8 @@ extern "C" void conker_aim_stick(uint8_t* rdram, recomp_context* ctx) {
     if (turn_stick_y()) {
         ctx->f12.fl = -ctx->f12.fl;
     }
+    ctx->f14.fl *= stick_speed();
+    ctx->f12.fl *= stick_speed();
 
     const gpr camera = ctx->r16;
     // Aiming: Swap Sticks: this camera's player is aiming.
