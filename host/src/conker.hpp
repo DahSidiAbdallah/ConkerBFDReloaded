@@ -71,6 +71,8 @@ namespace conker {
         bool swap_sticks_now(int player = 0);
         // Whether the player's character is aiming the shotgun, where Z makes C-Left and C-Right turn the aim.
         bool z_turns_aim(int player);
+        // Stick: Fine Aiming (frontend.cpp): bends a player's stick (-1 to 1) while they aim.
+        void shape_stick(int player, float* x, float* y);
         // Aiming: Move While Shooting (move_shoot.cpp).
         bool move_while_shooting();
         // Aiming: Face Where the Camera Looks (free_camera.cpp).
@@ -92,7 +94,7 @@ namespace conker {
         void adjust_cull_scales(uint8_t* rdram, uint64_t camera_address);
     }
     bool skip_intro();
-    uint32_t launcher_poster(); // Settings > Conker > Launcher Poster: 0..8 a poster, 9 Random
+    uint32_t launcher_poster(); // Settings > Conker > Launcher Poster: 0..9 a poster, 10 Random
     bool free_camera_enabled();
     bool free_camera_mouse(); // Free Camera: Right Stick and Mouse
 
@@ -110,6 +112,8 @@ namespace conker {
     void player_right_stick(int player, float* x, float* y);
     // free_camera.cpp: the look mode (hold R, aiming) runs for this camera this frame (look_aim.cpp's hooks, $s0).
     void free_camera_look_mode(uint8_t* rdram, uint64_t camera);
+    // The top of the ground at a point, looked for from from_y down (free_camera.cpp); -10000 where there's none.
+    float ground_height(uint8_t* rdram, recomp_context* ctx, float x, float from_y, float z);
     // free_camera.cpp: testing (F9 with capture_enabled): the free camera's last frames, as text.
     void free_camera_write_history(const std::filesystem::path& path);
     // scene_fixes.cpp: the last room changes and button presses (an F9 capture writes them, events_<n>.txt), to
@@ -150,6 +154,11 @@ namespace conker {
     namespace crosshair {
         // settings.cpp: whether the setting is on.
         bool enabled();
+        // settings.cpp: Crosshair Style and Crosshair Color.
+        enum class Style : uint32_t { Dot, Cross, Circle };
+        enum class Color : uint32_t { Red, Green, Yellow, White };
+        Style style();
+        Color color();
         // look_aim.cpp, each frame of the second aiming mode (player 1): zoomed in (the sniper scope) or not.
         void aiming(bool zoomed);
         // look_aim.cpp, each frame of the look mode (player 1), with its kind (the camera's +0x23E): shown for the shotgun.
@@ -256,4 +265,7 @@ namespace conker {
         inline const std::string speech_volume = "conker_speech_volume";
         void add_volume_options();
     }
+
+    // santa_hat.cpp: the display list of Photo Mode's Santa hat (made in memory the first time).
+    uint32_t santa_hat(uint8_t* rdram);
 }

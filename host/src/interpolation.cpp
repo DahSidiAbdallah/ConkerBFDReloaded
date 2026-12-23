@@ -150,3 +150,14 @@ extern "C" void conker_shadow_matrix_group_end(uint8_t* rdram, recomp_context* c
     put_pop(rdram, dl);
     ctx->r2 = dl;
 }
+
+// Whether RT64 draws the shadows (the Shadows effect), which the game's own one for Conker would double. It says so
+// whenever it does: not in split screen, nor where there's no 3D scene.
+extern "C" volatile int rt64_conker_shadows, rt64_conker_shadows_shown;
+extern "C" int conker_own_shadow_hidden(void) {
+    if (rt64_conker_shadows == 0 || rt64_conker_shadows_shown <= 0) {
+        return 0;
+    }
+    rt64_conker_shadows_shown = rt64_conker_shadows_shown - 1;
+    return 1;
+}

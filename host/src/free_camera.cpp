@@ -512,6 +512,10 @@ namespace {
     }
 }
 
+float conker::ground_height(uint8_t* rdram, recomp_context* ctx, float x, float from_y, float z) {
+    return ground_under(rdram, ctx, x, from_y, z);
+}
+
 // func_1512BB10 (the camera's collision), after its first instruction: $a0 is the camera.
 // Places the eye the orbit wants, for the collision to move the camera toward. The game
 // calls it a second time in some frames (camera +0x23C set): the mouse and wheel are read

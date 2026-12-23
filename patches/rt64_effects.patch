@@ -1,0 +1,2054 @@
+--- a/CMakeLists.txt
++++ b/CMakeLists.txt
+@@ -370,6 +370,7 @@
+     "${PROJECT_SOURCE_DIR}/src/imgui/imgui_impl_sdl2_custom.cpp"
+ 
+     "${PROJECT_SOURCE_DIR}/src/render/rt64_buffer_uploader.cpp"
++    "${PROJECT_SOURCE_DIR}/src/render/rt64_conker_effects.cpp"
+     "${PROJECT_SOURCE_DIR}/src/render/rt64_framebuffer_renderer.cpp"
+     "${PROJECT_SOURCE_DIR}/src/render/rt64_geometry_mode.cpp"
+     "${PROJECT_SOURCE_DIR}/src/render/rt64_look_at_processor.cpp"
+@@ -543,6 +544,28 @@
+ build_pixel_shader(  rt64 "src/shaders/RtCopyDepthToColorPS.hlsl" "src/shaders/RtCopyDepthToColor4XPS.hlsl" "-D SAMPLES_4X")
+ build_pixel_shader(  rt64 "src/shaders/RtCopyDepthToColorPS.hlsl" "src/shaders/RtCopyDepthToColor8XPS.hlsl" "-D SAMPLES_8X")
+ build_pixel_shader(  rt64 "src/shaders/TextureCopyPS.hlsl")
++build_pixel_shader(  rt64 "src/shaders/ConkerEffectsPS.hlsl" "src/shaders/ConkerLightPS.hlsl")
++build_pixel_shader(  rt64 "src/shaders/ConkerEffectsPS.hlsl" "src/shaders/ConkerCompositePS.hlsl" "-D COMPOSITE")
++build_pixel_shader(  rt64 "src/shaders/ConkerEffectsPS.hlsl" "src/shaders/ConkerCompositeMSPS.hlsl" "-D COMPOSITE" "-D MULTISAMPLING")
++build_pixel_shader(  rt64 "src/shaders/ConkerEffectsPS.hlsl" "src/shaders/ConkerGlowBrightPS.hlsl" "-D GLOW_BRIGHT")
++build_pixel_shader(  rt64 "src/shaders/ConkerEffectsPS.hlsl" "src/shaders/ConkerGlowBlurPS.hlsl" "-D GLOW_BLUR")
++build_pixel_shader(  rt64 "src/shaders/ConkerEffectsPS.hlsl" "src/shaders/ConkerGlowAddPS.hlsl" "-D GLOW_ADD")
++build_pixel_shader(  rt64 "src/shaders/ConkerEffectsPS.hlsl" "src/shaders/ConkerSceneCopyPS.hlsl" "-D SCENE_COPY")
++build_pixel_shader(  rt64 "src/shaders/ConkerEffectsPS.hlsl" "src/shaders/ConkerReflectionPS.hlsl" "-D REFLECTION")
++build_pixel_shader(  rt64 "src/shaders/ConkerEffectsPS.hlsl" "src/shaders/ConkerLavaPS.hlsl" "-D LAVA")
++build_pixel_shader(  rt64 "src/shaders/ConkerEffectsPS.hlsl" "src/shaders/ConkerReflectionMSPS.hlsl" "-D REFLECTION" "-D MULTISAMPLING")
++build_pixel_shader(  rt64 "src/shaders/ConkerEffectsPS.hlsl" "src/shaders/ConkerSmoothPS.hlsl" "-D SMOOTH")
++build_pixel_shader(  rt64 "src/shaders/ConkerEffectsPS.hlsl" "src/shaders/ConkerSpillPS.hlsl" "-D SPILL")
++build_pixel_shader(  rt64 "src/shaders/ConkerEffectsPS.hlsl" "src/shaders/ConkerSpillAddPS.hlsl" "-D SPILL_ADD")
++build_pixel_shader(  rt64 "src/shaders/ConkerEffectsPS.hlsl" "src/shaders/ConkerSpillAddMSPS.hlsl" "-D SPILL_ADD" "-D MULTISAMPLING")
++build_pixel_shader(  rt64 "src/shaders/ConkerEffectsPS.hlsl" "src/shaders/ConkerFocusPS.hlsl" "-D FOCUS")
++build_pixel_shader(  rt64 "src/shaders/ConkerEffectsPS.hlsl" "src/shaders/ConkerFocusMSPS.hlsl" "-D FOCUS" "-D MULTISAMPLING")
++build_pixel_shader(  rt64 "src/shaders/ConkerEffectsPS.hlsl" "src/shaders/ConkerMotionPS.hlsl" "-D MOTION")
++build_pixel_shader(  rt64 "src/shaders/ConkerEffectsPS.hlsl" "src/shaders/ConkerMotionMSPS.hlsl" "-D MOTION" "-D MULTISAMPLING")
++build_vertex_shader( rt64 "src/shaders/ConkerReflectionVS.hlsl")
++build_vertex_shader( rt64 "src/shaders/ConkerShadowVS.hlsl")
++build_pixel_shader(  rt64 "src/shaders/ConkerEffectsPS.hlsl" "src/shaders/ConkerDepthPS.hlsl" "-D DEPTH_COPY")
++build_pixel_shader(  rt64 "src/shaders/ConkerEffectsPS.hlsl" "src/shaders/ConkerDepthMSPS.hlsl" "-D DEPTH_COPY" "-D MULTISAMPLING")
+ build_compute_shader(rt64 "src/shaders/TextureDecodeCS.hlsl")
+ build_pixel_shader(  rt64 "src/shaders/TextureResolvePS.hlsl" "src/shaders/TextureResolveSamples2XPS.hlsl" "-D SAMPLES_2X")
+ build_pixel_shader(  rt64 "src/shaders/TextureResolvePS.hlsl" "src/shaders/TextureResolveSamples4XPS.hlsl" "-D SAMPLES_4X")
+--- a/src/gbi/rt64_gbi_f3dex2cbfd.cpp
++++ b/src/gbi/rt64_gbi_f3dex2cbfd.cpp
+@@ -29,7 +29,11 @@
+             rsp->cbfd.lighting = (requested & G_LIGHTING) != 0;
+             rsp->cbfd.textureGen = (requested & G_TEXTURE_GEN) != 0;
+             rsp->cbfd.textureGenLinear = (requested & G_TEXTURE_GEN_LINEAR) != 0;
+-            rsp->modifyGeometryMode(0, requested & ~(G_LIGHTING | G_TEXTURE_GEN | G_TEXTURE_GEN_LINEAR));
++
++            // The reflections effect needs to know which surfaces those are.
++            const uint32_t shiny = (rsp->cbfd.lighting && rsp->cbfd.textureGen) ? G_CONKER_SHINY : 0;
++            const uint32_t lit = rsp->cbfd.lighting ? G_CONKER_LIT : 0;
++            rsp->modifyGeometryMode(0, (requested & ~(G_LIGHTING | G_TEXTURE_GEN | G_TEXTURE_GEN_LINEAR | G_CONKER_SHINY | G_CONKER_LIT)) | shiny | lit);
+         }
+ 
+         void vertex(State *state, DisplayList **dl) {
+--- a/src/shared/rt64_f3d_defines.h
++++ b/src/shared/rt64_f3d_defines.h
+@@ -98,6 +98,8 @@
+ #define CVG_X_ALPHA 0x1000
+ #define ALPHA_CVG_SEL 0x2000
+ #define FORCE_BL 0x4000
++#define G_CONKER_SHINY 0x00000002 // not the N64's: textured by the way it faces, as metal is (see rt64_gbi_f3dex2cbfd.cpp)
++#define G_CONKER_LIT 0x00000008 // not the N64's: lit by the game's lamps, as characters are and the level isn't (the same)
+ #define G_SHADE 0x00000004
+ #define G_FOG 0x00010000
+ #define G_LIGHTING 0x00020000
+--- a/src/hle/rt64_workload_queue.cpp
++++ b/src/hle/rt64_workload_queue.cpp
+@@ -712,6 +712,7 @@
+                     drawParams.submissionFrame = workload.submissionFrame;
+                     drawParams.deltaTimeMs = deltaTimeMs;
+                     drawParams.ubershadersOnly = ubershadersOnly;
++                    drawParams.conkerEffects = true;
+                     drawParams.postBlendNoise = workloadConfig.postBlendNoise;
+                     drawParams.postBlendNoiseNegative = workloadConfig.postBlendNoiseNegative;
+                     drawParams.maxGameCall = std::min(gameCallCountMax - gameCallCursor, fbPair.gameCallCount);
+@@ -973,6 +974,20 @@
+             // Update the GPU profiler with the results from the timestamps of the frame.
+             queryPool->queryResults();
+             const uint64_t *frameTimestamps = queryPool->getResults();
++
++            // Conker, testing: how long the graphics card takes for a whole frame.
++            static const bool frameTimesWanted = std::getenv("CONKER_TEST_GPU_TIMES") != nullptr;
++            if (frameTimesWanted) {
++                static double frameTotal = 0.0;
++                static int frameCount = 0;
++                frameTotal += double(frameTimestamps[1] - frameTimestamps[0]) / 1e6;
++                if (++frameCount == 120) {
++                    std::printf("[gpu] whole frame %.2f ms\n", frameTotal / frameCount);
++                    frameTotal = 0.0;
++                    frameCount = 0;
++                }
++            }
++
+             rendererGPUProfiler.log(double(frameTimestamps[1] - frameTimestamps[0]) / 1000000.0);
+ 
+             // Indicate to the texture cache it's safe to delete the textures if no locks are active.
+--- /dev/null
++++ b/src/render/rt64_conker_effects.cpp
+@@ -0,0 +1,396 @@
++//
++// RT64
++//
++
++#include "rt64_conker_effects.h"
++
++#include "rt64_shader_library.h"
++
++#include <algorithm>
++#include <cstdio>
++#include <cstdlib>
++
++extern "C" {
++    volatile int rt64_conker_ambient_occlusion = 0;
++    volatile int rt64_conker_shadows = 0;
++    volatile int rt64_conker_glow = 0;
++    volatile int rt64_conker_reflections = 0;
++    volatile int rt64_conker_depth_of_field = 0;
++    volatile int rt64_conker_motion_blur = 0;
++    volatile int rt64_conker_steel_room = 0;
++    volatile int rt64_conker_shadows_shown = 0;
++    volatile int rt64_conker_lava_room = 0;
++    volatile float rt64_conker_focus = 500.0f;
++}
++
++namespace RT64 {
++    // ConkerEffects::Timer
++
++    static const uint32_t TimerQueries = 40;
++
++    void ConkerEffects::Timer::begin(RenderWorker *worker) {
++        static const bool wanted = std::getenv("CONKER_TEST_GPU_TIMES") != nullptr;
++        if (!wanted) {
++            return;
++        }
++
++        if (pool == nullptr) {
++            pool = worker->device->createQueryPool(TimerQueries);
++        }
++        else if (!names.empty()) {
++            // (The worker waited for the last frame before recording this one.)
++            pool->queryResults();
++            const uint64_t *times = pool->getResults();
++            for (size_t i = 0; i < names.size(); i++) {
++                auto it = std::find_if(totals.begin(), totals.end(), [&](const auto &total) { return total.first == names[i]; });
++                if (it == totals.end()) {
++                    it = totals.insert(totals.end(), { names[i], 0.0 });
++                }
++
++                it->second += double(times[i + 1] - times[i]) / 1e6;
++            }
++
++            if (++frames == 120) {
++                double sum = 0.0;
++                std::printf("[gpu]");
++                for (auto &total : totals) {
++                    std::printf(" %s %.2f", total.first.c_str(), total.second / frames);
++                    sum += total.second / frames;
++                }
++
++                std::printf(" = %.2f ms\n", sum);
++                totals.clear();
++                frames = 0;
++            }
++        }
++
++        names.clear();
++        worker->commandList->resetQueryPool(pool.get(), 0, TimerQueries);
++        worker->commandList->writeTimestamp(pool.get(), 0);
++    }
++
++    void ConkerEffects::Timer::mark(RenderWorker *worker, const char *name) {
++        if ((pool != nullptr) && (names.size() + 1 < TimerQueries)) {
++            names.push_back(name);
++            worker->commandList->writeTimestamp(pool.get(), uint32_t(names.size()));
++        }
++    }
++
++    // ConkerEffects
++
++    bool ConkerEffects::enabled() {
++        return (rt64_conker_ambient_occlusion != 0) || (rt64_conker_shadows != 0) || (rt64_conker_glow != 0) || (rt64_conker_reflections != 0) ||
++            (rt64_conker_depth_of_field != 0) || (rt64_conker_motion_blur != 0);
++    }
++
++    void ConkerEffects::updateTextures(const Params &p) {
++        RenderDevice *device = p.worker->device;
++        if ((width != p.colorTarget->width) || (height != p.colorTarget->height)) {
++            width = p.colorTarget->width;
++            height = p.colorTarget->height;
++
++            const RenderSampler *sampler = p.shaderLibrary->samplerLibrary.linear.clampClamp.get();
++            const RenderFormat format = RenderTarget::colorBufferFormat(p.shaderLibrary->usesHDR);
++            auto create = [&](Pass &pass, uint32_t divisor, RenderFormat format) {
++                pass.framebuffer.reset();
++                pass.width = std::max(width / divisor, 1U);
++                pass.height = std::max(height / divisor, 1U);
++                pass.texture = device->createTexture(RenderTextureDesc::ColorTarget(pass.width, pass.height, format, RenderMultisampling()));
++                const RenderTexture *attachment = pass.texture.get();
++                pass.framebuffer = device->createFramebuffer(RenderFramebufferDesc(&attachment, 1));
++                pass.set = std::make_unique<ConkerEffectsDescriptorSet>(sampler, device);
++                pass.set->setTexture(pass.set->gInput, pass.texture.get(), RenderTextureLayout::SHADER_READ);
++            };
++
++            create(nearDepth, 2, RenderFormat::R32_FLOAT);
++            create(light, 2, format);
++            create(smooth, 2, format);
++            create(scene, 2, format);
++            create(solid, 2, format);
++            create(spill, 4, format);
++            create(spillSmooth, 4, format);
++            create(glow[0], 4, format);
++            create(glow[1], 4, format);
++            pictureSet = std::make_unique<ConkerEffectsDescriptorSet>(sampler, device);
++
++            if (shadowMap == nullptr) {
++                const uint32_t across = uint32_t(interop::ConkerShadowTile) * 2;
++                const RenderClearValue clearValue = RenderClearValue::Depth(RenderDepth(), RenderFormat::D32_FLOAT);
++                shadowMap = device->createTexture(RenderTextureDesc::DepthTarget(across, across, RenderFormat::D32_FLOAT, RenderMultisampling(), &clearValue));
++                shadowMap->setName("Conker Shadow Map");
++                shadowMapView = shadowMap->createTextureView(RenderTextureViewDesc::Texture2D(RenderFormat::D32_FLOAT));
++                shadowFramebuffer = device->createFramebuffer(RenderFramebufferDesc(nullptr, 0, shadowMap.get()));
++            }
++        }
++
++        for (ConkerEffectsDescriptorSet *set : { nearDepth.set.get(), light.set.get(), smooth.set.get(), scene.set.get(), solid.set.get(), spill.set.get(), spillSmooth.set.get(), glow[0].set.get(), glow[1].set.get(), pictureSet.get() }) {
++            set->setTexture(set->gDepth, p.depthTarget->texture.get(), RenderTextureLayout::DEPTH_READ, p.depthTarget->textureView.get());
++            set->setTexture(set->gNearDepth, nearDepth.texture.get(), RenderTextureLayout::SHADER_READ);
++            set->setTexture(set->gShadowMap, shadowMap.get(), RenderTextureLayout::DEPTH_READ, shadowMapView.get());
++        }
++
++        pictureSet->setTexture(pictureSet->gInput, p.colorTarget->getResolvedTexture(), RenderTextureLayout::SHADER_READ, p.colorTarget->getResolvedTextureView());
++    }
++
++    // Over the whole of a pass's texture, or of the scene.
++    void ConkerEffects::draw(const Params &p, const ShaderRecord &shader, const ConkerEffectsDescriptorSet *set, Pass *target) {
++        RenderCommandList *commandList = p.worker->commandList.get();
++        const uint32_t w = (target != nullptr) ? target->width : width;
++        const uint32_t h = (target != nullptr) ? target->height : height;
++        if (target != nullptr) {
++            commandList->barriers(RenderBarrierStage::GRAPHICS, RenderTextureBarrier(target->texture.get(), RenderTextureLayout::COLOR_WRITE));
++        }
++
++        commandList->setFramebuffer((target != nullptr) ? target->framebuffer.get() : p.sceneFramebuffer);
++        commandList->setGraphicsPipelineLayout(shader.pipelineLayout.get());
++        commandList->setPipeline(shader.pipeline.get());
++        commandList->setVertexBuffers(0, nullptr, 0, nullptr);
++        commandList->setViewports(RenderViewport(0.0f, 0.0f, float(w), float(h)));
++        commandList->setScissors(RenderRect(0, 0, w, h));
++        commandList->setGraphicsDescriptorSet(set->get(), 0);
++        commandList->setGraphicsPushConstants(0, &p.constants);
++        commandList->drawInstanced(3, 1, 0, 0);
++
++        if (target != nullptr) {
++            commandList->barriers(RenderBarrierStage::GRAPHICS, RenderTextureBarrier(target->texture.get(), RenderTextureLayout::SHADER_READ));
++        }
++        else {
++            p.colorTarget->markForResolve();
++        }
++    }
++
++    // Leaves the colour target writable again.
++    void ConkerEffects::copyScene(const Params &p, Pass &to) {
++        RenderCommandList *commandList = p.worker->commandList.get();
++        p.colorTarget->markForResolve();
++        p.colorTarget->resolveTarget(p.worker, p.shaderLibrary);
++        commandList->barriers(RenderBarrierStage::GRAPHICS, RenderTextureBarrier(p.colorTarget->getResolvedTexture(), RenderTextureLayout::SHADER_READ));
++        draw(p, p.shaderLibrary->conkerSceneCopy, pictureSet.get(), &to);
++        commandList->barriers(RenderBarrierStage::GRAPHICS, RenderTextureBarrier(p.colorTarget->texture.get(), RenderTextureLayout::COLOR_WRITE));
++    }
++
++    void ConkerEffects::drawReflections(Params p, const Shiny &shiny, const Triangles &triangles) {
++        if ((rt64_conker_reflections == 0) || (shiny.surfaceCount == 0)) {
++            return;
++        }
++
++        copyScene(p, scene);
++
++        RenderCommandList *commandList = p.worker->commandList.get();
++        const ShaderRecord &shader = p.shaderLibrary->conkerReflection;
++        p.constants.lightAndAO = shiny.upAndStrength;
++        p.constants.blur = { shiny.halfPixelOffset.x, shiny.halfPixelOffset.y, 0.0f, 0.0f };
++        commandList->setFramebuffer(p.sceneFramebuffer);
++        commandList->setGraphicsPipelineLayout(shader.pipelineLayout.get());
++        commandList->setPipeline(shader.pipeline.get());
++        commandList->setViewports(RenderViewport(0.0f, 0.0f, float(width), float(height)));
++        commandList->setGraphicsDescriptorSet(scene.set->get(), 0);
++        commandList->setVertexBuffers(0, &triangles.positions, 1, &triangles.positionSlot);
++        commandList->setIndexBuffer(&triangles.indices);
++        for (uint32_t i = 0; i < shiny.surfaceCount; i++) {
++            const Surface &surface = triangles.surfaces[shiny.surfaceStart + i];
++            if (!surface.scissor.isEmpty() && (surface.kind < 2.5f)) {
++                p.constants.params.w = surface.kind;
++                commandList->setGraphicsPushConstants(0, &p.constants);
++                commandList->setScissors(surface.scissor);
++                commandList->drawIndexedInstanced(surface.faceCount * 3, 1, surface.indexStart, 0, 0);
++            }
++        }
++
++        p.colorTarget->markForResolve();
++    }
++
++    // What's solid is taken to be lit rather than to give off light. Lava is solid and does: it's blacked out of that picture.
++    void ConkerEffects::drawLava(Params p, const Shiny &shiny, const Triangles &triangles) {
++        if ((rt64_conker_lava_room == 0) || (shiny.surfaceCount == 0)) {
++            return;
++        }
++
++        copyScene(p, scene);
++
++        RenderCommandList *commandList = p.worker->commandList.get();
++        const ShaderRecord &shader = p.shaderLibrary->conkerLava;
++        p.constants.blur = { shiny.halfPixelOffset.x, shiny.halfPixelOffset.y, float(width) / float(solid.width), float(height) / float(solid.height) };
++        commandList->barriers(RenderBarrierStage::GRAPHICS, RenderTextureBarrier(solid.texture.get(), RenderTextureLayout::COLOR_WRITE));
++        commandList->setFramebuffer(solid.framebuffer.get());
++        commandList->setGraphicsPipelineLayout(shader.pipelineLayout.get());
++        commandList->setPipeline(shader.pipeline.get());
++        commandList->setViewports(RenderViewport(0.0f, 0.0f, float(solid.width), float(solid.height)));
++        commandList->setScissors(RenderRect(0, 0, solid.width, solid.height));
++        commandList->setGraphicsDescriptorSet(scene.set->get(), 0);
++        commandList->setVertexBuffers(0, &triangles.positions, 1, &triangles.positionSlot);
++        commandList->setIndexBuffer(&triangles.indices);
++        commandList->setGraphicsPushConstants(0, &p.constants);
++        for (uint32_t i = 0; i < shiny.surfaceCount; i++) {
++            const Surface &surface = triangles.surfaces[shiny.surfaceStart + i];
++            if (surface.kind > 2.5f) {
++                commandList->drawIndexedInstanced(surface.faceCount * 3, 1, surface.indexStart, 0, 0);
++            }
++        }
++
++        commandList->barriers(RenderBarrierStage::GRAPHICS, RenderTextureBarrier(solid.texture.get(), RenderTextureLayout::SHADER_READ));
++    }
++
++    void ConkerEffects::drawShadowMap(const Params &p, const Triangles &triangles, const Casters &casters) {
++        RenderCommandList *commandList = p.worker->commandList.get();
++        commandList->barriers(RenderBarrierStage::GRAPHICS, RenderTextureBarrier(shadowMap.get(), RenderTextureLayout::DEPTH_WRITE));
++        commandList->setFramebuffer(shadowFramebuffer.get());
++        commandList->clearDepth(true, 1.0f);
++        commandList->setVertexBuffers(0, &triangles.positions, 1, &triangles.positionSlot);
++        commandList->setIndexBuffer(&triangles.indices);
++
++        const int32_t across = int32_t(interop::ConkerShadowTile);
++        for (int32_t tile = 0; tile < 4; tile++) {
++            const bool level = (tile & 1) != 0;
++            const bool wide = (tile & 2) != 0;
++            const int32_t left = (tile & 1) * across, top = (tile >> 1) * across;
++            commandList->setViewports(RenderViewport(float(left), float(top), float(across), float(across)));
++            commandList->setScissors(RenderRect(left, top, left + across, top + across));
++
++            int32_t pipeline = -1;
++            uint32_t constants = UINT32_MAX;
++            for (uint32_t i = 0; i < casters.count; i++) {
++                const Caster &caster = casters.parts[i];
++                if (caster.level != level) {
++                    continue;
++                }
++
++                if (pipeline != int32_t(caster.oneSided)) {
++                    pipeline = int32_t(caster.oneSided);
++                    constants = UINT32_MAX;
++                    commandList->setGraphicsPipelineLayout(p.shaderLibrary->conkerShadow[pipeline].pipelineLayout.get());
++                    commandList->setPipeline(p.shaderLibrary->conkerShadow[pipeline].pipeline.get());
++                }
++
++                if (constants != caster.constants) {
++                    constants = caster.constants;
++                    interop::ConkerEffectsCB cb = casters.constants[constants];
++                    cb.params.z = wide ? 1.0f : interop::ConkerShadowFarTimes;
++                    commandList->setGraphicsPushConstants(0, &cb);
++                }
++
++                commandList->drawIndexedInstanced(caster.indexCount, 1, caster.indexStart, 0, 0);
++            }
++        }
++
++        commandList->barriers(RenderBarrierStage::GRAPHICS, RenderTextureBarrier(shadowMap.get(), RenderTextureLayout::DEPTH_READ));
++    }
++
++    void ConkerEffects::recordSolid(Params p, const interop::ConkerEffectsCB &lightConstants, const Shiny &shiny, const Triangles &triangles, const Casters &casters) {
++        updateTextures(p);
++        timer.begin(p.worker);
++        draw(p, p.shaderLibrary->conkerDepth, pictureSet.get(), &nearDepth);
++        timer.mark(p.worker, "depth");
++
++        if ((rt64_conker_ambient_occlusion != 0) || (rt64_conker_shadows != 0)) {
++            const interop::ConkerEffectsCB constants = p.constants;
++            if (rt64_conker_shadows != 0) {
++                drawShadowMap(p, triangles, casters);
++                rt64_conker_shadows_shown = 4;
++                timer.mark(p.worker, "shadow map");
++            }
++
++            p.constants = lightConstants;
++            p.constants.params.z = (rt64_conker_shadows != 0) ? 0.85f : 0.0f;
++            p.constants.params.w = 1.0f;
++            draw(p, p.shaderLibrary->conkerLight, pictureSet.get(), &light);
++            draw(p, p.shaderLibrary->conkerSmooth, light.set.get(), &smooth);
++            draw(p, p.shaderLibrary->conkerComposite, smooth.set.get(), nullptr);
++            p.constants = constants;
++            timer.mark(p.worker, "light");
++        }
++
++        drawReflections(p, shiny, triangles);
++        timer.mark(p.worker, "reflections");
++        if (rt64_conker_glow != 0) {
++            copyScene(p, solid);
++            drawLava(p, shiny, triangles);
++            timer.mark(p.worker, "copy");
++        }
++    }
++
++    void ConkerEffects::recordFinished(Params p, const Shiny &shiny, const Triangles &triangles, const interop::float4 (&toLastView)[3], float motionStrength, bool cut, const interop::float2 &characters) {
++        updateTextures(p);
++        timer.mark(p.worker, "scene");
++        drawReflections(p, shiny, triangles);
++        timer.mark(p.worker, "reflections");
++
++        const interop::ConkerEffectsCB constants = p.constants;
++        if (rt64_conker_glow != 0) {
++            copyScene(p, scene);
++            p.constants.params.w = 1.0f;
++            p.constants.params.z = 1.0f;
++
++            // What gives off light and what's lit by it are as bright. But fire, halos, blasts and beams are see-through, and
++            // come after everything solid: what they made brighter is the light.
++            draw(p, p.shaderLibrary->conkerGlowBright, scene.set.get(), &glow[0]);
++            draw(p, p.shaderLibrary->conkerGlowLess, solid.set.get(), &glow[0]);
++            p.constants.blur = { 3.0f / 270.0f * float(height) / float(width), 0.0f, 0.0f, 0.0f };
++            draw(p, p.shaderLibrary->conkerGlowBlur, glow[0].set.get(), &glow[1]);
++            p.constants.blur = { 0.0f, 3.0f / 270.0f, 0.0f, 0.0f };
++            draw(p, p.shaderLibrary->conkerGlowBlur, glow[1].set.get(), &glow[0]);
++            p.constants = constants;
++            p.constants.params.z = 1.0f;
++            p.constants.params.w = 2.0f;
++            draw(p, p.shaderLibrary->conkerSpill, glow[0].set.get(), &spill);
++            draw(p, p.shaderLibrary->conkerSmooth, spill.set.get(), &spillSmooth);
++            draw(p, p.shaderLibrary->conkerSpillAdd, spillSmooth.set.get(), nullptr);
++            timer.mark(p.worker, "spill");
++        }
++
++        if (rt64_conker_depth_of_field != 0) {
++            copyScene(p, scene);
++            p.constants.params.z = 0.0055f; // the widest blur, of the picture's height
++
++            // What the camera looks at is sharp, and so is everyone on screen: it's the place behind them that blurs.
++            float from = rt64_conker_focus, to = rt64_conker_focus;
++            if (characters.y >= characters.x) {
++                from = std::min(from, characters.x);
++                to = std::max(to, std::min(characters.y, 3000.0f));
++            }
++
++            const float ease = (cut || (sharpTo == 0.0f)) ? 1.0f : 0.12f;
++            sharpFrom += (from - sharpFrom) * ease;
++            sharpTo += (to - sharpTo) * ease;
++            p.constants.blur = { sharpFrom, sharpTo, 0.0f, 0.0f };
++            draw(p, p.shaderLibrary->conkerFocus, scene.set.get(), nullptr);
++            p.constants = constants;
++            timer.mark(p.worker, "focus");
++        }
++
++        if ((rt64_conker_motion_blur != 0) && (motionStrength > 0.0f)) {
++            copyScene(p, scene);
++            p.constants.params.z = motionStrength;
++            p.constants.params.w = rt64_conker_focus;
++            p.constants.lightAndAO = toLastView[0];
++            p.constants.blur = toLastView[1];
++            p.constants.extra = toLastView[2];
++            draw(p, p.shaderLibrary->conkerMotion, scene.set.get(), nullptr);
++            timer.mark(p.worker, "motion");
++        }
++
++        if (rt64_conker_glow != 0) {
++            copyScene(p, scene);
++            p.constants = constants;
++            p.constants.params.w = 0.4f;
++            p.constants.params.z = 1.0f;
++            draw(p, p.shaderLibrary->conkerGlowBright, scene.set.get(), &glow[0]);
++
++            // White fur and paint are only lit: next to none of it.
++            p.constants.params.z = 0.85f;
++            draw(p, p.shaderLibrary->conkerGlowLess, solid.set.get(), &glow[0]);
++
++            // As wide on screen at any resolution. Twice, the second wider, for a soft edge.
++            for (float step : { 1.0f, 2.2f }) {
++                const float reach = step / 270.0f;
++                p.constants.blur = { reach * float(height) / float(width), 0.0f, 0.0f, 0.0f };
++                draw(p, p.shaderLibrary->conkerGlowBlur, glow[0].set.get(), &glow[1]);
++                p.constants.blur = { 0.0f, reach, 0.0f, 0.0f };
++                draw(p, p.shaderLibrary->conkerGlowBlur, glow[1].set.get(), &glow[0]);
++            }
++
++            draw(p, p.shaderLibrary->conkerGlowAdd, glow[0].set.get(), nullptr);
++            timer.mark(p.worker, "glow");
++        }
++    }
++};
+--- /dev/null
++++ b/src/render/rt64_conker_effects.h
+@@ -0,0 +1,137 @@
++//
++// RT64
++//
++
++#pragma once
++
++#include "shared/rt64_conker_effects.h"
++
++#include "rt64_descriptor_sets.h"
++#include "rt64_render_target.h"
++
++#include <string>
++#include <utility>
++#include <vector>
++
++// Conker: the settings, set by the program. Each is off at 0.
++extern "C" {
++    extern volatile int rt64_conker_ambient_occlusion;
++    extern volatile int rt64_conker_shadows;
++    extern volatile int rt64_conker_glow;
++    extern volatile int rt64_conker_reflections;
++    extern volatile int rt64_conker_depth_of_field;
++    extern volatile int rt64_conker_motion_blur;
++    extern volatile int rt64_conker_steel_room; // whether where he is is built of steel
++    extern volatile int rt64_conker_lava_room; // solid things as hot as lava give off light
++    extern volatile int rt64_conker_shadows_shown; // set above 0 whenever shadows are drawn; the program counts it down
++    extern volatile float rt64_conker_focus; // how far what the camera looks at is
++}
++
++namespace RT64 {
++    struct ShaderRecord;
++
++    // Conker: effects the N64 didn't have, worked out from the 3D scene (its picture and depth) and drawn over it
++    // before the HUD. FramebufferRenderer decides where in the frame that is, and which surfaces reflect.
++    struct ConkerEffects {
++        // The part of the index buffer that's a piece of water or metal.
++        struct Surface {
++            uint32_t indexStart;
++            uint32_t faceCount;
++            RenderRect scissor;
++            float kind; // 0 water, 1 metal, 2 steel walls and floors
++        };
++
++        // Water and metal to draw reflections on, and what with.
++        struct Shiny {
++            interop::float4 upAndStrength;
++            interop::float2 halfPixelOffset;
++            uint32_t surfaceStart;
++            uint32_t surfaceCount;
++        };
++
++        // What casts shadows: parts of the index buffer, and how each part's camera is taken to the light's view.
++        struct Caster {
++            uint32_t indexStart;
++            uint32_t indexCount;
++            uint32_t constants;
++            bool level;     // or something in it
++            bool oneSided;  // only the side towards the light casts (so a ceiling, seen from below, doesn't)
++        };
++
++        struct Casters {
++            const Caster *parts;
++            uint32_t count;
++            const interop::ConkerEffectsCB *constants;
++        };
++
++        struct Triangles {
++            const RenderVertexBufferView &positions;
++            const RenderInputSlot &positionSlot;
++            const RenderIndexBufferView &indices;
++            const Surface *surfaces;
++        };
++
++        struct Params {
++            RenderWorker *worker;
++            RenderTarget *colorTarget;
++            RenderTarget *depthTarget; // readable (DEPTH_READ)
++            const RenderFramebuffer *sceneFramebuffer;
++            const ShaderLibrary *shaderLibrary;
++            interop::ConkerEffectsCB constants;
++        };
++
++        struct Pass {
++            std::unique_ptr<RenderTexture> texture;
++            std::unique_ptr<RenderFramebuffer> framebuffer;
++            std::unique_ptr<ConkerEffectsDescriptorSet> set; // to read it, and the depth
++            uint32_t width = 0;
++            uint32_t height = 0;
++        };
++
++        Pass nearDepth; // how far ahead everything is, at half the size
++        Pass light;    // ambient occlusion and shadows, at half the size
++        Pass smooth;   // the same, less its noise
++        Pass scene;    // the picture so far, at half the size
++        Pass solid;    // the same, once everything solid was drawn
++        Pass spill;    // a quarter of the size
++        Pass spillSmooth;
++        Pass glow[2];  // a quarter of the size
++        std::unique_ptr<ConkerEffectsDescriptorSet> pictureSet; // the picture itself, and the depth
++        std::unique_ptr<RenderTexture> shadowMap;
++        std::unique_ptr<RenderTextureView> shadowMapView;
++        std::unique_ptr<RenderFramebuffer> shadowFramebuffer;
++        uint32_t width = 0;
++        uint32_t height = 0;
++        float sharpFrom = 0.0f, sharpTo = 0.0f; // what depth of field leaves alone, eased
++
++        // Testing: how long each pass takes on the graphics card (CONKER_TEST_GPU_TIMES), printed every 120 frames.
++        struct Timer {
++            std::unique_ptr<RenderQueryPool> pool;
++            std::vector<std::string> names; // of the frame recorded last
++            std::vector<std::pair<std::string, double>> totals;
++            uint32_t frames = 0;
++
++            void begin(RenderWorker *worker);
++            void mark(RenderWorker *worker, const char *name); // ends what came since the last one
++        };
++
++        Timer timer;
++
++        static bool enabled();
++
++        // Both leave the colour target writable, and need the framebuffer and pipeline set again.
++        // Once everything solid is drawn:
++        void recordSolid(Params p, const interop::ConkerEffectsCB &lightConstants, const Shiny &shiny, const Triangles &triangles, const Casters &casters);
++        // Once the whole scene is, with a place's position for the last frame's camera (x, y and z):
++        // Reflections here are for the water that came after everything solid.
++        // characters is how far ahead the nearest and the furthest of any size on screen are (y below x: there are none).
++        void recordFinished(Params p, const Shiny &shiny, const Triangles &triangles, const interop::float4 (&toLastView)[3], float motionStrength, bool cut, const interop::float2 &characters);
++
++        void updateTextures(const Params &p);
++        void draw(const Params &p, const ShaderRecord &shader, const ConkerEffectsDescriptorSet *set, Pass *target);
++        void drawShadowMap(const Params &p, const Triangles &triangles, const Casters &casters);
++        void copyScene(const Params &p, Pass &to);
++        void drawLava(Params p, const Shiny &shiny, const Triangles &triangles);
++        void drawReflections(Params p, const Shiny &shiny, const Triangles &triangles);
++    };
++};
+--- a/src/render/rt64_descriptor_sets.h
++++ b/src/render/rt64_descriptor_sets.h
+@@ -648,6 +648,28 @@
+         }
+     };
+ 
++    struct ConkerEffectsDescriptorSet : RenderDescriptorSetBase {
++        uint32_t gInput;
++        uint32_t gDepth;
++        uint32_t gLinear;
++        uint32_t gNearDepth;
++        uint32_t gShadowMap;
++
++        ConkerEffectsDescriptorSet(const RenderSampler *sampler, RenderDevice *device = nullptr) {
++            builder.begin();
++            gInput = builder.addTexture(1);
++            gDepth = builder.addTexture(2);
++            gNearDepth = builder.addTexture(3);
++            gShadowMap = builder.addTexture(4);
++            gLinear = builder.addImmutableSampler(5, &sampler);
++            builder.end();
++
++            if (device != nullptr) {
++                create(device);
++            }
++        }
++    };
++
+     struct TextureDecodeDescriptorSet : RenderDescriptorSetBase {
+         uint32_t TMEM;
+         uint32_t RGBA32;
+--- a/src/render/rt64_framebuffer_renderer.cpp
++++ b/src/render/rt64_framebuffer_renderer.cpp
+@@ -135,6 +135,215 @@
+         };
+     }
+ 
++    // Conker: whether it's a projection alone (the sky's has the camera's turn in it).
++    static bool conkerPlainProjection(const hlslpp::float4x4 &projMatrix) {
++        return (std::abs(float(projMatrix[2][3]) + 1.0f) < 0.001f) && (std::abs(float(projMatrix[1][0])) < 0.001f) && (std::abs(float(projMatrix[0][1])) < 0.001f);
++    }
++
++    static interop::ConkerEffectsCB conkerConstants(const FramebufferRenderer::DrawParams &p, const DrawData &drawData, uint32_t transformsIndex) {
++        const hlslpp::float4x4 &projMatrix = drawData.modProjTransforms[transformsIndex];
++        const interop::RSPViewport &viewport = drawData.rspViewports[transformsIndex];
++        interop::ConkerEffectsCB constants = {};
++        constants.projection = { float(projMatrix[0][0]), float(projMatrix[1][1]), float(projMatrix[2][2]), float(projMatrix[3][2]) };
++        constants.viewport = { viewport.scale.x, viewport.scale.y, viewport.translate.x, viewport.translate.y };
++        constants.depthAndFrame = { viewport.scale.z, viewport.translate.z, float(p.fbWidth), float(p.fbHeight) };
++        constants.params = { float(p.targetWidth), float(p.targetHeight), 0.0f, 0.0f };
++        return constants;
++    }
++
++    // Conker: the light the shadows are cast by, and what of the world the shadow maps cover.
++    struct ConkerLight {
++        float across[4], up[4], deep[4]; // what a place in the world is multiplied by
++
++        ConkerLight(const hlslpp::float4x4 &viewMatrix, float focus) {
++            const hlslpp::float4x4 camera = hlslpp::inverse(viewMatrix);
++            const float ahead = std::clamp(focus, 200.0f, 1000.0f);
++            float middle[3];
++            for (int i = 0; i < 3; i++) {
++                middle[i] = float(camera[3][i]) - float(camera[2][i]) * ahead;
++            }
++
++            // Above, a little to the side and to the front of the level's own axes.
++            const float length = std::sqrt(0.42f * 0.42f + 1.0f + 0.3f * 0.3f);
++            const float l[3] = { 0.42f / length, 1.0f / length, 0.3f / length };
++            const float flat = std::sqrt(l[0] * l[0] + l[1] * l[1]);
++            const float x[3] = { l[1] / flat, -l[0] / flat, 0.0f };
++            const float y[3] = { l[1] * x[2] - l[2] * x[1], l[2] * x[0] - l[0] * x[2], l[0] * x[1] - l[1] * x[0] };
++
++            // The maps move over the world by whole pixels of theirs, so that the shadows' edges don't crawl.
++            const float reach = interop::ConkerShadowNear * interop::ConkerShadowFarTimes;
++            const float pixel = reach * 2.0f / interop::ConkerShadowTile;
++            auto dot = [&](const float (&axis)[3]) { return axis[0] * middle[0] + axis[1] * middle[1] + axis[2] * middle[2]; };
++            const float atX = std::round(dot(x) / pixel) * pixel, atY = std::round(dot(y) / pixel) * pixel, atL = std::round(dot(l) / 64.0f) * 64.0f;
++            for (int i = 0; i < 3; i++) {
++                across[i] = x[i] / reach;
++                up[i] = y[i] / reach;
++                deep[i] = -l[i] / interop::ConkerShadowDeep;
++            }
++
++            across[3] = -atX / reach;
++            up[3] = -atY / reach;
++            deep[3] = 0.5f + atL / interop::ConkerShadowDeep;
++        }
++
++        // For places in front of a camera.
++        void fill(interop::ConkerEffectsCB &constants, const hlslpp::float4x4 &viewMatrix) const {
++            const hlslpp::float4x4 camera = hlslpp::inverse(viewMatrix);
++            auto row = [&](const float (&world)[4]) {
++                float v[4];
++                for (int i = 0; i < 4; i++) {
++                    v[i] = float(camera[i][0]) * world[0] + float(camera[i][1]) * world[1] + float(camera[i][2]) * world[2] + ((i == 3) ? world[3] : 0.0f);
++                }
++
++                return interop::float4(v[0], v[1], v[2], v[3]);
++            };
++
++            constants.blur = row(across);
++            constants.extra = row(up);
++            constants.shadowDepth = row(deep);
++        }
++    };
++
++    // Conker: everything solid in the frame, also what's out of the camera's sight.
++    void FramebufferRenderer::addCasters(const DrawParams &p, const DrawData &drawData, uint32_t colorAddress, uint32_t levelPair, const ConkerLight &sun) {
++        for (uint32_t q = 0; q < p.curWorkload->fbPairCount; q++) {
++            const FramebufferPair &pair = p.curWorkload->fbPairs[q];
++            if (pair.colorImage.address != colorAddress) {
++                continue;
++            }
++
++            for (uint32_t i = 0; i < pair.projectionCount; i++) {
++                const Projection &proj = pair.projections[i];
++                if ((proj.type != Projection::Type::Perspective) || proj.scissorRect.isNull() || (proj.transformsIndex >= drawData.modProjTransforms.size()) || !conkerPlainProjection(drawData.modProjTransforms[proj.transformsIndex])) {
++                    continue;
++                }
++
++                bool added = false;
++                for (uint32_t c = 0; c < proj.gameCallCount; c++) {
++                    const GameCall &call = proj.gameCalls[c];
++                    const interop::OtherMode otherMode = call.shaderDesc.otherMode;
++                    // (Not what's cut out by its texture, like leaves: here it would cast the shadow of a whole square.)
++                    const bool solid = otherMode.zCmp() && otherMode.zUpd() && (otherMode.zMode() == ZMODE_OPA) && !otherMode.cvgXAlpha() && (otherMode.alphaCompare() == 0);
++                    if (!solid || (call.callDesc.triangleCount == 0) || (size_t(call.meshDesc.faceIndicesStart) + size_t(call.callDesc.triangleCount) * 3 > drawData.faceIndices.size())) {
++                        continue;
++                    }
++
++                    if (!added) {
++                        added = true;
++                        conkerCasterConstants.push_back(conkerConstants(p, drawData, proj.transformsIndex));
++                        sun.fill(conkerCasterConstants.back(), drawData.modViewTransforms[proj.transformsIndex]);
++                    }
++
++                    const ConkerEffects::Caster caster = { call.meshDesc.faceIndicesStart, call.callDesc.triangleCount * 3, uint32_t(conkerCasterConstants.size()) - 1,
++                        q == levelPair, (call.callDesc.geometryMode & call.callDesc.cullBothMask) != 0 };
++                    if (!conkerCasterVector.empty()) {
++                        ConkerEffects::Caster &last = conkerCasterVector.back();
++                        if ((last.indexStart + last.indexCount == caster.indexStart) && (last.constants == caster.constants) && (last.level == caster.level) && (last.oneSided == caster.oneSided)) {
++                            last.indexCount += caster.indexCount;
++                            continue;
++                        }
++                    }
++
++                    conkerCasterVector.push_back(caster);
++                }
++            }
++        }
++    }
++
++    // Conker: how far ahead the nearest and the furthest are of what's in the level (characters, mostly) and of some size on screen.
++    static interop::float2 charactersAhead(const FramebufferRenderer::DrawParams &p, const DrawData &drawData, uint32_t colorAddress, uint32_t levelPair) {
++        interop::float2 found(FLT_MAX, 0.0f);
++        for (uint32_t q = 0; q < p.curWorkload->fbPairCount; q++) {
++            const FramebufferPair &pair = p.curWorkload->fbPairs[q];
++            if ((pair.colorImage.address != colorAddress) || (q == levelPair)) {
++                continue;
++            }
++
++            for (uint32_t i = 0; i < pair.projectionCount; i++) {
++                const Projection &proj = pair.projections[i];
++                if ((proj.type != Projection::Type::Perspective) || proj.scissorRect.isNull() || (proj.transformsIndex >= drawData.modProjTransforms.size()) || !conkerPlainProjection(drawData.modProjTransforms[proj.transformsIndex])) {
++                    continue;
++                }
++
++                for (uint32_t c = 0; c < proj.gameCallCount; c++) {
++                    const GameCall &call = proj.gameCalls[c];
++                    const interop::OtherMode otherMode = call.shaderDesc.otherMode;
++                    const size_t count = size_t(call.callDesc.triangleCount) * 3;
++                    if (!otherMode.zCmp() || !otherMode.zUpd() || (count == 0) || (size_t(call.meshDesc.faceIndicesStart) + count > drawData.faceIndices.size())) {
++                        continue;
++                    }
++
++                    float lowest = FLT_MAX, highest = -FLT_MAX, across = 0.0f, ahead = 0.0f;
++                    uint32_t seen = 0;
++                    for (size_t k = 0; k < count; k++) {
++                        const uint32_t index = drawData.faceIndices[call.meshDesc.faceIndicesStart + k];
++                        if (index >= drawData.posTransformed.size()) {
++                            continue;
++                        }
++
++                        const hlslpp::float4 &clip = drawData.posTransformed[index];
++                        const float w = float(clip.w);
++                        if (w > 20.0f) {
++                            const float y = float(clip.y) / w;
++                            lowest = std::min(lowest, y);
++                            highest = std::max(highest, y);
++                            across += float(clip.x) / w;
++                            ahead += w;
++                            seen++;
++                        }
++                    }
++
++                    // (A twelfth of the picture's height, which goes from -1 to 1.)
++                    if ((seen > 0) && (highest - lowest > 0.17f) && (highest > -0.9f) && (lowest < 0.9f) && (std::abs(across / seen) < 0.95f)) {
++                        found.x = std::min(found.x, ahead / seen);
++                        found.y = std::max(found.y, ahead / seen);
++                    }
++                }
++            }
++        }
++
++        return found;
++    }
++
++    // Conker: whether what a call draws is level and of some size, as water is.
++    static bool levelSurface(const DrawData &drawData, const GameCall &call, const hlslpp::float4x4 &projMatrix, const hlslpp::float4x4 &viewMatrix) {
++        const float MostUneven = 6.0f;
++        const float LeastAcross = 400.0f;
++        const hlslpp::float3 up = hlslpp::normalize(hlslpp::mul(hlslpp::float4(0.0f, 1.0f, 0.0f, 0.0f), viewMatrix).xyz);
++        const float px = float(projMatrix[0][0]), py = float(projMatrix[1][1]);
++        float lowest = FLT_MAX, highest = -FLT_MAX;
++        hlslpp::float3 first(0.0f, 0.0f, 0.0f);
++        float across = 0.0f;
++        if (size_t(call.meshDesc.faceIndicesStart) + size_t(call.callDesc.triangleCount) * 3 > drawData.faceIndices.size()) {
++            return false;
++        }
++
++        for (uint32_t i = 0; i < call.callDesc.triangleCount * 3; i++) {
++            const uint32_t index = drawData.faceIndices[call.meshDesc.faceIndicesStart + i];
++            if (index >= drawData.posTransformed.size()) {
++                return false;
++            }
++
++            const hlslpp::float4 &clip = drawData.posTransformed[index];
++            const hlslpp::float3 position(float(clip.x) / px, float(clip.y) / py, -float(clip.w));
++            const float height = float(hlslpp::dot(position, up));
++            lowest = std::min(lowest, height);
++            highest = std::max(highest, height);
++            if (highest - lowest > MostUneven) {
++                return false;
++            }
++
++            if (i == 0) {
++                first = position;
++            }
++            else {
++                across = std::max(across, float(hlslpp::length(position - first)));
++            }
++        }
++
++        return across >= LeastAcross;
++    }
++
+     // RasterScene
+ 
+     RasterScene::RasterScene() { }
+@@ -172,6 +381,10 @@
+         instanceDrawCallVector.clear();
+         hitGroupVector.clear();
+         renderIndicesVector.clear();
++        conkerSurfaceVector.clear();
++        conkerSurfacesDone = 0;
++        conkerCasterVector.clear();
++        conkerCasterConstants.clear();
+         rspSmoothNormalVector.clear();
+         frameParams.viewUbershaders = ubershadersVisible;
+         frameParams.ditherNoiseStrength = ditherNoiseStrength;
+@@ -656,6 +869,30 @@
+                 switchToGraphicsPipeline();
+                 break;
+             };
++            case InstanceDrawCall::Type::ConkerSolidEffects:
++            case InstanceDrawCall::Type::ConkerFinishedEffects: {
++                submitDepthAccess(worker, fbStorage, true, depthState);
++                if (conkerEffects == nullptr) {
++                    conkerEffects = std::make_unique<ConkerEffects>();
++                }
++
++                const auto &effects = drawCall.conkerEffects;
++                const RenderFramebuffer *sceneFramebuffer = fbStorage->colorWriteDepthRead.get();
++                const ConkerEffects::Params effectsParams = { worker, fbStorage->colorTarget, fbStorage->depthTarget, sceneFramebuffer, shaderLibrary, effects.constants };
++                const ConkerEffects::Shiny shiny = { effects.upAndStrength, effects.halfPixelOffset, effects.surfaceStart, effects.surfaceCount };
++                const ConkerEffects::Triangles sceneTriangles = { indexedVertexViews[0], vertexInputSlots[0], indexBufferView, conkerSurfaceVector.data() };
++                if (drawCall.type == InstanceDrawCall::Type::ConkerSolidEffects) {
++                    const ConkerEffects::Casters casters = { conkerCasterVector.data() + effects.casterStart, effects.casterCount, conkerCasterConstants.data() };
++                    conkerEffects->recordSolid(effectsParams, effects.lightConstants, shiny, sceneTriangles, casters);
++                }
++                else {
++                    conkerEffects->recordFinished(effectsParams, shiny, sceneTriangles, effects.toLastView, effects.motionStrength, effects.cut, effects.characters);
++                }
++
++                worker->commandList->setFramebuffer(sceneFramebuffer);
++                switchToGraphicsPipeline();
++                break;
++            };
+             default:
+                 // Do nothing.
+                 break;
+@@ -1539,6 +1776,52 @@
+             }
+         }
+ 
++        // Conker's effects go over the 3D scene, in two places: after the last solid thing drawn to this picture with depth in
++        // the whole frame (the scene can come in several pairs), and after the last of all, see-through things such as fire
++        // included, before the HUD. The HUD's own 3D doesn't use depth. Not in split screen, where each view would need its own.
++        struct EffectsPlace {
++            uint32_t pair = UINT32_MAX;
++            uint32_t projection = UINT32_MAX;
++            uint32_t call = UINT32_MAX;
++        };
++
++        EffectsPlace solidPlace, finishedPlace;
++        uint32_t levelPair = UINT32_MAX;
++        const bool effectsHere = p.conkerEffects && ConkerEffects::enabled() && (p.fbStorage->colorTarget != nullptr) && (p.fbStorage->depthTarget != nullptr) && (fbPair.colorImage.width >= 256);
++        if (effectsHere) {
++            bool wholeWidth = true;
++            for (uint32_t q = 0; q < p.curWorkload->fbPairCount; q++) {
++                const FramebufferPair &scenePair = p.curWorkload->fbPairs[q];
++                if (scenePair.colorImage.address != fbPair.colorImage.address) {
++                    continue;
++                }
++
++                for (uint32_t sp = 0; sp < scenePair.projectionCount; sp++) {
++                    const Projection &sceneProj = scenePair.projections[sp];
++                    if ((sceneProj.type != Projection::Type::Perspective) || sceneProj.scissorRect.isNull() || (sceneProj.transformsIndex >= drawData.modProjTransforms.size()) || !conkerPlainProjection(drawData.modProjTransforms[sceneProj.transformsIndex])) {
++                        continue;
++                    }
++
++                    for (uint32_t sc = 0; sc < sceneProj.gameCallCount; sc++) {
++                        const interop::OtherMode otherMode = sceneProj.gameCalls[sc].shaderDesc.otherMode;
++                        if (otherMode.zCmp()) {
++                            finishedPlace = { q, sp, sc };
++                            levelPair = std::min(levelPair, q);
++                            if (otherMode.zUpd() || (otherMode.zMode() == ZMODE_DEC)) {
++                                solidPlace = finishedPlace;
++                            }
++
++                            wholeWidth = wholeWidth && (sceneProj.scissorRect.width(false, true) >= int32_t(fbPair.colorImage.width) - 8);
++                        }
++                    }
++                }
++            }
++
++            if ((solidPlace.pair == UINT32_MAX) || !wholeWidth) {
++                solidPlace = finishedPlace = EffectsPlace();
++            }
++        }
++
+         for (uint32_t pr = 0; (pr < fbPair.projectionCount) && (globalCallIndex < p.maxGameCall); pr++) {
+             const Projection &proj = fbPair.projections[pr];
+             if (proj.scissorRect.isNull()) {
+@@ -1614,6 +1897,9 @@
+                 viewportClip = convertViewportRect(viewport.rect(viewportClipRatios), p.resolutionScale, p.fbWidth, projInvRatioScale, extOriginPercentage, 0.0f, viewportOrigin, viewportOrigin);
+             }
+ 
++            const bool reflectionsHere = effectsHere && ((rt64_conker_reflections != 0) || ((rt64_conker_glow != 0) && (rt64_conker_lava_room != 0))) && (solidPlace.pair != UINT32_MAX) && (proj.type == Projection::Type::Perspective) &&
++                (proj.transformsIndex < drawData.modProjTransforms.size()) && conkerPlainProjection(drawData.modProjTransforms[proj.transformsIndex]);
++
+             for (uint32_t d = 0; (d < proj.gameCallCount) && (globalCallIndex < p.maxGameCall); d++) {
+                 const GameCall &call = proj.gameCalls[d];
+                 renderIndices.instanceIndex = call.callDesc.callIndex;
+@@ -1934,6 +2220,89 @@
+ 
+                 instanceDrawCallVector.push_back(instanceDrawCall);
+                 globalCallIndex++;
++
++                // (Rectangles have no triangles to look at.)
++                if (reflectionsHere && !triangles.vertexTestZ && (instanceDrawCall.type == InstanceDrawCall::Type::IndexedTriangles)) {
++                    // Water is a level, see-through surface of some size. Metal is what the game itself textures by the way it faces.
++                    const interop::OtherMode otherMode = call.shaderDesc.otherMode;
++                    const bool solid = otherMode.zCmp() && otherMode.zUpd() && (otherMode.zMode() == ZMODE_OPA);
++                    const bool metal = solid && ((call.callDesc.geometryMode & G_CONKER_SHINY) != 0);
++                    // Some places are built of steel: there the level itself, which comes before the characters, has a sheen.
++                    const bool steel = solid && !metal && (rt64_conker_steel_room != 0) && (p.fbPairIndex == levelPair);
++                    const bool water = otherMode.zCmp() && !otherMode.zUpd() && (otherMode.zMode() == ZMODE_XLU) &&
++                        levelSurface(drawData, call, drawData.projTransforms[proj.transformsIndex], drawData.viewTransforms[proj.transformsIndex]);
++
++                    if (solid && (rt64_conker_glow != 0) && (rt64_conker_lava_room != 0) && (p.fbPairIndex == levelPair) && ((call.callDesc.geometryMode & G_CONKER_LIT) == 0)) {
++                        conkerSurfaceVector.push_back({ call.meshDesc.faceIndicesStart, call.callDesc.triangleCount, triangles.scissor, 3.0f });
++                    }
++
++                    if (metal || steel || water) {
++                        conkerSurfaceVector.push_back({ call.meshDesc.faceIndicesStart, call.callDesc.triangleCount, triangles.scissor, metal ? 1.0f : (steel ? 2.0f : 0.0f) });
++                    }
++                }
++
++                // In view space.
++                auto toView = [&](float x, float y, float z) {
++                    return hlslpp::normalize(hlslpp::mul(hlslpp::float4(x, y, z, 0.0f), drawData.modViewTransforms[proj.transformsIndex]).xyz);
++                };
++
++                auto addEffects = [&](InstanceDrawCall &effectsDrawCall) {
++                    const hlslpp::float3 up = toView(0.0f, 1.0f, 0.0f);
++                    auto &effects = effectsDrawCall.conkerEffects;
++                    effects.constants = conkerConstants(p, drawData, proj.transformsIndex);
++                    effects.upAndStrength = { float(up.x), float(up.y), float(up.z), 0.85f };
++                    effects.halfPixelOffset = halfPixelOffset;
++                    effects.surfaceStart = conkerSurfacesDone;
++                    effects.surfaceCount = uint32_t(conkerSurfaceVector.size()) - conkerSurfacesDone;
++                    conkerSurfacesDone += effects.surfaceCount;
++
++                    // The two lists are numbered alike.
++                    rasterScene.instanceIndices.push_back(uint32_t(instanceDrawCallVector.size()));
++                    renderIndicesVector.push_back(renderIndices);
++                    instanceDrawCallVector.push_back(effectsDrawCall);
++                };
++
++                if ((p.fbPairIndex == solidPlace.pair) && (pr == solidPlace.projection) && (d == solidPlace.call)) {
++                    // The light: above, a little to the side and to the front of the level's own axes.
++                    const hlslpp::float3 light = toView(0.42f, 1.0f, 0.3f);
++                    InstanceDrawCall effectsDrawCall;
++                    effectsDrawCall.type = InstanceDrawCall::Type::ConkerSolidEffects;
++                    addEffects(effectsDrawCall);
++
++                    auto &effects = instanceDrawCallVector.back().conkerEffects;
++                    const ConkerLight sun(drawData.modViewTransforms[proj.transformsIndex], rt64_conker_focus);
++                    effects.lightConstants = effects.constants;
++                    sun.fill(effects.lightConstants, drawData.modViewTransforms[proj.transformsIndex]);
++                    effects.lightConstants.lightAndAO = { float(light.x), float(light.y), float(light.z), (rt64_conker_ambient_occlusion != 0) ? 0.9f : 0.0f };
++                    effects.casterStart = uint32_t(conkerCasterVector.size());
++                    if (rt64_conker_shadows != 0) {
++                        addCasters(p, drawData, fbPair.colorImage.address, levelPair, sun);
++                    }
++
++                    effects.casterCount = uint32_t(conkerCasterVector.size()) - effects.casterStart;
++                }
++
++                if ((p.fbPairIndex == finishedPlace.pair) && (pr == finishedPlace.projection) && (d == finishedPlace.call)) {
++                    // Rows are what a place seen now is multiplied by.
++                    const hlslpp::float4x4 toLast = hlslpp::mul(hlslpp::inverse(drawData.modViewTransforms[proj.transformsIndex]), drawData.prevViewTransforms[proj.transformsIndex]);
++                    InstanceDrawCall effectsDrawCall;
++                    effectsDrawCall.type = InstanceDrawCall::Type::ConkerFinishedEffects;
++                    auto &effects = effectsDrawCall.conkerEffects;
++                    for (int i = 0; i < 3; i++) {
++                        effects.toLastView[i] = { float(toLast[0][i]), float(toLast[1][i]), float(toLast[2][i]), float(toLast[3][i]) };
++                    }
++
++                    // As a shutter open for a hundredth of a second, at any frame rate (deltaTimeMs is in seconds). None across a cut: a
++                    // big change, or one out of nowhere (scenes also cut between cameras that are close together).
++                    const float turned = float(toLast[2][2]);
++                    const float moved = std::abs(float(toLast[3][0])) + std::abs(float(toLast[3][1])) + std::abs(float(toLast[3][2]));
++                    const float change = moved + std::sqrt(std::max(2.0f - 2.0f * turned, 0.0f)) * 400.0f;
++                    effects.cut = (turned < 0.94f) || (moved > 250.0f) || (change > conkerLastMoved * 4.0f + 25.0f);
++                    conkerLastMoved = change;
++                    effects.motionStrength = effects.cut ? 0.0f : std::clamp(0.01f / std::max(p.deltaTimeMs, 0.001f), 0.25f, 2.5f);
++                    effects.characters = (rt64_conker_depth_of_field != 0) ? charactersAhead(p, drawData, fbPair.colorImage.address, levelPair) : interop::float2(1.0f, 0.0f);
++                    addEffects(effectsDrawCall);
++                }
+             }
+         }
+ 
+--- a/src/render/rt64_framebuffer_renderer.h
++++ b/src/render/rt64_framebuffer_renderer.h
+@@ -17,6 +17,7 @@
+ #include "shared/rt64_render_params.h"
+ 
+ #include "rt64_buffer_uploader.h"
++#include "rt64_conker_effects.h"
+ #include "rt64_descriptor_sets.h"
+ #include "rt64_framebuffer_renderer_call.h"
+ #include "rt64_raster_shader_cache.h"
+@@ -121,6 +122,12 @@
+             RenderViewport viewport;
+         };
+ 
++        std::unique_ptr<ConkerEffects> conkerEffects;
++        std::vector<ConkerEffects::Surface> conkerSurfaceVector; // water and metal, all frame
++        std::vector<ConkerEffects::Caster> conkerCasterVector; // what casts shadows
++        std::vector<interop::ConkerEffectsCB> conkerCasterConstants;
++        float conkerLastMoved = 0.0f; // how much the camera did, the frame before
++        uint32_t conkerSurfacesDone = 0; // the ones that have their reflections
+         std::vector<Framebuffer> framebufferVector;
+         std::vector<BufferUploader *> pendingUploaders;
+         uint32_t framebufferCount = 0;
+@@ -148,6 +155,7 @@
+             bool postBlendNoise;
+             bool postBlendNoiseNegative;
+             uint32_t maxGameCall;
++            bool conkerEffects = false; // Conker: the picture shown, not the native one
+             float conkerNativeSqueeze = 1.0f; // Conker: see State::fullSync (the native picture for the pause background)
+         };
+ 
+@@ -168,6 +176,7 @@
+         bool submitDepthAccess(RenderWorker *worker, RenderFramebufferStorage *fbStorage, bool readOnly, bool &depthState);
+         void submitRasterScene(RenderWorker *worker, const Framebuffer &framebuffer, RenderFramebufferStorage *fbStorage, const RasterScene &rasterScene, bool &depthState);
+         void addFramebuffer(const DrawParams &p);
++        void addCasters(const DrawParams &p, const DrawData &drawData, uint32_t colorAddress, uint32_t levelPair, const struct ConkerLight &sun);
+         void endFramebuffers(RenderWorker *worker, const DrawBuffers *drawBuffers, const OutputBuffers *outputBuffers, bool rtEnabled);
+         void recordSetup(RenderWorker *worker, std::vector<BufferUploader *> bufferUploaders, RSPProcessor *rspProcessor, VertexProcessor *vertexProcessor, const OutputBuffers *outputBuffers, bool rtEnabled);
+         void recordFramebuffer(RenderWorker *worker, uint32_t framebufferIndex);
+--- a/src/render/rt64_framebuffer_renderer_call.h
++++ b/src/render/rt64_framebuffer_renderer_call.h
+@@ -7,6 +7,7 @@
+ #include <stdint.h>
+ 
+ #include "render/rt64_shader_common.h"
++#include "shared/rt64_conker_effects.h"
+ #include "shared/rt64_rsp_vertex_test_z.h"
+ 
+ namespace RT64 {
+@@ -18,7 +19,9 @@
+             RawTriangles,
+             RegularRect,
+             FillRect,
+-            VertexTestZ
++            VertexTestZ,
++            ConkerSolidEffects,
++            ConkerFinishedEffects
+         };
+ 
+         Type type;
+@@ -53,6 +56,20 @@
+             } clearRect;
+ 
+             interop::RSPVertexTestZCB vertexTestZ;
++            struct {
++                interop::ConkerEffectsCB constants;
++                interop::float4 upAndStrength;
++                interop::float2 halfPixelOffset;
++                uint32_t surfaceStart;
++                uint32_t surfaceCount;
++                interop::ConkerEffectsCB lightConstants; // solid
++                uint32_t casterStart;                    // solid
++                uint32_t casterCount;                    // solid
++                interop::float4 toLastView[3]; // finished
++                float motionStrength;          // finished
++                bool cut;                      // finished
++                interop::float2 characters;    // finished
++            } conkerEffects;
+         };
+ 
+         InstanceDrawCall() {
+--- a/src/render/rt64_shader_library.cpp
++++ b/src/render/rt64_shader_library.cpp
+@@ -40,6 +40,28 @@
+ #include "shaders/RtCopyDepthToColor4XPS.hlsl.spirv.h"
+ #include "shaders/RtCopyDepthToColor8XPS.hlsl.spirv.h"
+ #include "shaders/TextureCopyPS.hlsl.spirv.h"
++#include "shaders/ConkerLightPS.hlsl.spirv.h"
++#include "shaders/ConkerCompositePS.hlsl.spirv.h"
++#include "shaders/ConkerCompositeMSPS.hlsl.spirv.h"
++#include "shaders/ConkerGlowBrightPS.hlsl.spirv.h"
++#include "shaders/ConkerGlowBlurPS.hlsl.spirv.h"
++#include "shaders/ConkerGlowAddPS.hlsl.spirv.h"
++#include "shaders/ConkerSceneCopyPS.hlsl.spirv.h"
++#include "shaders/ConkerReflectionPS.hlsl.spirv.h"
++#include "shaders/ConkerLavaPS.hlsl.spirv.h"
++#include "shaders/ConkerSmoothPS.hlsl.spirv.h"
++#include "shaders/ConkerSpillPS.hlsl.spirv.h"
++#include "shaders/ConkerSpillAddPS.hlsl.spirv.h"
++#include "shaders/ConkerSpillAddMSPS.hlsl.spirv.h"
++#include "shaders/ConkerFocusPS.hlsl.spirv.h"
++#include "shaders/ConkerFocusMSPS.hlsl.spirv.h"
++#include "shaders/ConkerMotionPS.hlsl.spirv.h"
++#include "shaders/ConkerMotionMSPS.hlsl.spirv.h"
++#include "shaders/ConkerReflectionMSPS.hlsl.spirv.h"
++#include "shaders/ConkerReflectionVS.hlsl.spirv.h"
++#include "shaders/ConkerShadowVS.hlsl.spirv.h"
++#include "shaders/ConkerDepthPS.hlsl.spirv.h"
++#include "shaders/ConkerDepthMSPS.hlsl.spirv.h"
+ #include "shaders/TextureDecodeCS.hlsl.spirv.h"
+ #include "shaders/TextureResolveSamples2XPS.hlsl.spirv.h"
+ #include "shaders/TextureResolveSamples4XPS.hlsl.spirv.h"
+@@ -86,6 +108,28 @@
+ #   include "shaders/RtCopyDepthToColor4XPS.hlsl.dxil.h"
+ #   include "shaders/RtCopyDepthToColor8XPS.hlsl.dxil.h"
+ #   include "shaders/TextureCopyPS.hlsl.dxil.h"
++#   include "shaders/ConkerLightPS.hlsl.dxil.h"
++#   include "shaders/ConkerCompositePS.hlsl.dxil.h"
++#   include "shaders/ConkerCompositeMSPS.hlsl.dxil.h"
++#   include "shaders/ConkerGlowBrightPS.hlsl.dxil.h"
++#   include "shaders/ConkerGlowBlurPS.hlsl.dxil.h"
++#   include "shaders/ConkerGlowAddPS.hlsl.dxil.h"
++#   include "shaders/ConkerSceneCopyPS.hlsl.dxil.h"
++#   include "shaders/ConkerReflectionPS.hlsl.dxil.h"
++#   include "shaders/ConkerLavaPS.hlsl.dxil.h"
++#   include "shaders/ConkerSmoothPS.hlsl.dxil.h"
++#   include "shaders/ConkerSpillPS.hlsl.dxil.h"
++#   include "shaders/ConkerSpillAddPS.hlsl.dxil.h"
++#   include "shaders/ConkerSpillAddMSPS.hlsl.dxil.h"
++#   include "shaders/ConkerFocusPS.hlsl.dxil.h"
++#   include "shaders/ConkerFocusMSPS.hlsl.dxil.h"
++#   include "shaders/ConkerMotionPS.hlsl.dxil.h"
++#   include "shaders/ConkerMotionMSPS.hlsl.dxil.h"
++#   include "shaders/ConkerReflectionMSPS.hlsl.dxil.h"
++#   include "shaders/ConkerReflectionVS.hlsl.dxil.h"
++#   include "shaders/ConkerShadowVS.hlsl.dxil.h"
++#   include "shaders/ConkerDepthPS.hlsl.dxil.h"
++#   include "shaders/ConkerDepthMSPS.hlsl.dxil.h"
+ #   include "shaders/TextureDecodeCS.hlsl.dxil.h"
+ #   include "shaders/TextureResolveSamples2XPS.hlsl.dxil.h"
+ #   include "shaders/TextureResolveSamples4XPS.hlsl.dxil.h"
+@@ -131,6 +175,28 @@
+ #   include "shaders/RtCopyDepthToColor4XPS.hlsl.metal.h"
+ #   include "shaders/RtCopyDepthToColor8XPS.hlsl.metal.h"
+ #   include "shaders/TextureCopyPS.hlsl.metal.h"
++#   include "shaders/ConkerLightPS.hlsl.metal.h"
++#   include "shaders/ConkerCompositePS.hlsl.metal.h"
++#   include "shaders/ConkerCompositeMSPS.hlsl.metal.h"
++#   include "shaders/ConkerGlowBrightPS.hlsl.metal.h"
++#   include "shaders/ConkerGlowBlurPS.hlsl.metal.h"
++#   include "shaders/ConkerGlowAddPS.hlsl.metal.h"
++#   include "shaders/ConkerSceneCopyPS.hlsl.metal.h"
++#   include "shaders/ConkerReflectionPS.hlsl.metal.h"
++#   include "shaders/ConkerLavaPS.hlsl.metal.h"
++#   include "shaders/ConkerSmoothPS.hlsl.metal.h"
++#   include "shaders/ConkerSpillPS.hlsl.metal.h"
++#   include "shaders/ConkerSpillAddPS.hlsl.metal.h"
++#   include "shaders/ConkerSpillAddMSPS.hlsl.metal.h"
++#   include "shaders/ConkerFocusPS.hlsl.metal.h"
++#   include "shaders/ConkerFocusMSPS.hlsl.metal.h"
++#   include "shaders/ConkerMotionPS.hlsl.metal.h"
++#   include "shaders/ConkerMotionMSPS.hlsl.metal.h"
++#   include "shaders/ConkerReflectionMSPS.hlsl.metal.h"
++#   include "shaders/ConkerReflectionVS.hlsl.metal.h"
++#   include "shaders/ConkerShadowVS.hlsl.metal.h"
++#   include "shaders/ConkerDepthPS.hlsl.metal.h"
++#   include "shaders/ConkerDepthMSPS.hlsl.metal.h"
+ #   include "shaders/TextureDecodeCS.hlsl.metal.h"
+ #   include "shaders/TextureResolveSamples2XPS.hlsl.metal.h"
+ #   include "shaders/TextureResolveSamples4XPS.hlsl.metal.h"
+@@ -147,6 +213,7 @@
+ 
+ #include "shared/rt64_fb_common.h"
+ #include "shared/rt64_fb_reinterpret.h"
++#include "shared/rt64_conker_effects.h"
+ #include "shared/rt64_texture_copy.h"
+ #include "shared/rt64_video_interface.h"
+ 
+@@ -896,6 +963,160 @@
+             rspVertexTestZMS.pipeline = device->createComputePipeline(RenderComputePipelineDesc(rspVertexTestZMS.pipelineLayout.get(), computeShaderMS.get(), 1, 1, 1));
+         }
+ 
++        // Conker's effects.
++        {
++            ConkerEffectsDescriptorSet descriptorSet(samplerLibrary.linear.clampClamp.get());
++            const bool usesMSAA = (multisampling.sampleCount > 1);
++            auto create = [&](ShaderRecord &record, std::unique_ptr<RenderShader> pixelShader, const RenderBlendDesc &blend, bool onScene, RenderFormat format = RenderFormat::UNKNOWN) {
++                layoutBuilder.begin();
++                layoutBuilder.addPushConstant(0, 0, sizeof(interop::ConkerEffectsCB), RenderShaderStageFlag::PIXEL);
++                layoutBuilder.addDescriptorSet(descriptorSet);
++                layoutBuilder.end();
++                record.pipelineLayout = layoutBuilder.create(device);
++
++                RenderGraphicsPipelineDesc pipelineDesc;
++                pipelineDesc.pipelineLayout = record.pipelineLayout.get();
++                pipelineDesc.renderTargetBlend[0] = blend;
++                pipelineDesc.renderTargetFormat[0] = (format != RenderFormat::UNKNOWN) ? format : RenderTarget::colorBufferFormat(usesHDR);
++                pipelineDesc.renderTargetCount = 1;
++                pipelineDesc.vertexShader = fullScreenVertexShader.get();
++                pipelineDesc.pixelShader = pixelShader.get();
++                if (onScene) {
++                    pipelineDesc.depthTargetFormat = RenderFormat::D32_FLOAT;
++                    pipelineDesc.multisampling = multisampling;
++                }
++
++                record.pipeline = device->createGraphicsPipeline(pipelineDesc);
++            };
++
++            // The picture's alpha is kept in both.
++            RenderBlendDesc multiply = RenderBlendDesc::AlphaBlend();
++            multiply.srcBlend = RenderBlend::ZERO;
++            multiply.dstBlend = RenderBlend::SRC_COLOR;
++            multiply.srcBlendAlpha = RenderBlend::ZERO;
++            multiply.dstBlendAlpha = RenderBlend::ONE;
++            RenderBlendDesc add = multiply;
++            add.srcBlend = RenderBlend::ONE;
++            add.dstBlend = RenderBlend::ONE;
++
++            if (usesMSAA) {
++                create(conkerComposite, device->createShader(CREATE_SHADER_INPUTS(ConkerCompositeMSPSBlobDXIL, ConkerCompositeMSPSBlobSPIRV, ConkerCompositeMSPSBlobMSL, "PSMain", shaderFormat)), multiply, true);
++            }
++            else {
++                create(conkerComposite, device->createShader(CREATE_SHADER_INPUTS(ConkerCompositePSBlobDXIL, ConkerCompositePSBlobSPIRV, ConkerCompositePSBlobMSL, "PSMain", shaderFormat)), multiply, true);
++            }
++
++            create(conkerLight, device->createShader(CREATE_SHADER_INPUTS(ConkerLightPSBlobDXIL, ConkerLightPSBlobSPIRV, ConkerLightPSBlobMSL, "PSMain", shaderFormat)), RenderBlendDesc::Copy(), false);
++            create(conkerGlowBright, device->createShader(CREATE_SHADER_INPUTS(ConkerGlowBrightPSBlobDXIL, ConkerGlowBrightPSBlobSPIRV, ConkerGlowBrightPSBlobMSL, "PSMain", shaderFormat)), RenderBlendDesc::Copy(), false);
++            RenderBlendDesc less = multiply;
++            less.srcBlend = RenderBlend::ONE;
++            less.dstBlend = RenderBlend::ONE;
++            less.blendOp = RenderBlendOperation::REV_SUBTRACT;
++            create(conkerGlowLess, device->createShader(CREATE_SHADER_INPUTS(ConkerGlowBrightPSBlobDXIL, ConkerGlowBrightPSBlobSPIRV, ConkerGlowBrightPSBlobMSL, "PSMain", shaderFormat)), less, false);
++            create(conkerGlowBlur, device->createShader(CREATE_SHADER_INPUTS(ConkerGlowBlurPSBlobDXIL, ConkerGlowBlurPSBlobSPIRV, ConkerGlowBlurPSBlobMSL, "PSMain", shaderFormat)), RenderBlendDesc::Copy(), false);
++            create(conkerGlowAdd, device->createShader(CREATE_SHADER_INPUTS(ConkerGlowAddPSBlobDXIL, ConkerGlowAddPSBlobSPIRV, ConkerGlowAddPSBlobMSL, "PSMain", shaderFormat)), add, true);
++            create(conkerSceneCopy, device->createShader(CREATE_SHADER_INPUTS(ConkerSceneCopyPSBlobDXIL, ConkerSceneCopyPSBlobSPIRV, ConkerSceneCopyPSBlobMSL, "PSMain", shaderFormat)), RenderBlendDesc::Copy(), false);
++
++            // Adds the picture times the light to the picture.
++            RenderBlendDesc light = multiply;
++            light.srcBlend = RenderBlend::DEST_COLOR;
++            light.dstBlend = RenderBlend::ONE;
++            RenderBlendDesc over = multiply;
++            over.srcBlend = RenderBlend::SRC_ALPHA;
++            over.dstBlend = RenderBlend::INV_SRC_ALPHA;
++            create(conkerSmooth, device->createShader(CREATE_SHADER_INPUTS(ConkerSmoothPSBlobDXIL, ConkerSmoothPSBlobSPIRV, ConkerSmoothPSBlobMSL, "PSMain", shaderFormat)), RenderBlendDesc::Copy(), false);
++            create(conkerSpill, device->createShader(CREATE_SHADER_INPUTS(ConkerSpillPSBlobDXIL, ConkerSpillPSBlobSPIRV, ConkerSpillPSBlobMSL, "PSMain", shaderFormat)), RenderBlendDesc::Copy(), false);
++            create(conkerSpillAdd, usesMSAA ?
++                device->createShader(CREATE_SHADER_INPUTS(ConkerSpillAddMSPSBlobDXIL, ConkerSpillAddMSPSBlobSPIRV, ConkerSpillAddMSPSBlobMSL, "PSMain", shaderFormat)) :
++                device->createShader(CREATE_SHADER_INPUTS(ConkerSpillAddPSBlobDXIL, ConkerSpillAddPSBlobSPIRV, ConkerSpillAddPSBlobMSL, "PSMain", shaderFormat)), light, true);
++            create(conkerFocus, usesMSAA ?
++                device->createShader(CREATE_SHADER_INPUTS(ConkerFocusMSPSBlobDXIL, ConkerFocusMSPSBlobSPIRV, ConkerFocusMSPSBlobMSL, "PSMain", shaderFormat)) :
++                device->createShader(CREATE_SHADER_INPUTS(ConkerFocusPSBlobDXIL, ConkerFocusPSBlobSPIRV, ConkerFocusPSBlobMSL, "PSMain", shaderFormat)), over, true);
++            create(conkerMotion, usesMSAA ?
++                device->createShader(CREATE_SHADER_INPUTS(ConkerMotionMSPSBlobDXIL, ConkerMotionMSPSBlobSPIRV, ConkerMotionMSPSBlobMSL, "PSMain", shaderFormat)) :
++                device->createShader(CREATE_SHADER_INPUTS(ConkerMotionPSBlobDXIL, ConkerMotionPSBlobSPIRV, ConkerMotionPSBlobMSL, "PSMain", shaderFormat)), over, true);
++
++            create(conkerDepth, usesMSAA ?
++                device->createShader(CREATE_SHADER_INPUTS(ConkerDepthMSPSBlobDXIL, ConkerDepthMSPSBlobSPIRV, ConkerDepthMSPSBlobMSL, "PSMain", shaderFormat)) :
++                device->createShader(CREATE_SHADER_INPUTS(ConkerDepthPSBlobDXIL, ConkerDepthPSBlobSPIRV, ConkerDepthPSBlobMSL, "PSMain", shaderFormat)), RenderBlendDesc::Copy(), false, RenderFormat::R32_FLOAT);
++
++            // Shadows: the solid triangles, as the light sees them.
++            {
++                const std::unique_ptr<RenderShader> vertexShader = device->createShader(CREATE_SHADER_INPUTS(ConkerShadowVSBlobDXIL, ConkerShadowVSBlobSPIRV, ConkerShadowVSBlobMSL, "VSMain", shaderFormat));
++                const RenderInputSlot inputSlot(0, sizeof(float) * 4);
++                const RenderInputElement inputElement("POSITION", 0, 0, RenderFormat::R32G32B32A32_FLOAT, 0, 0);
++                for (uint32_t i = 0; i < 2; i++) {
++                    layoutBuilder.begin(false, true);
++                    layoutBuilder.addPushConstant(0, 0, sizeof(interop::ConkerEffectsCB), RenderShaderStageFlag::VERTEX);
++                    layoutBuilder.end();
++                    conkerShadow[i].pipelineLayout = layoutBuilder.create(device);
++
++                    RenderGraphicsPipelineDesc pipelineDesc;
++                    pipelineDesc.pipelineLayout = conkerShadow[i].pipelineLayout.get();
++                    pipelineDesc.depthTargetFormat = RenderFormat::D32_FLOAT;
++                    pipelineDesc.depthEnabled = true;
++                    pipelineDesc.depthWriteEnabled = true;
++                    pipelineDesc.depthFunction = RenderComparisonFunction::LESS_EQUAL;
++                    pipelineDesc.cullMode = (i == 1) ? RenderCullMode::FRONT : RenderCullMode::NONE;
++                    pipelineDesc.inputSlots = &inputSlot;
++                    pipelineDesc.inputSlotsCount = 1;
++                    pipelineDesc.inputElements = &inputElement;
++                    pipelineDesc.inputElementsCount = 1;
++                    pipelineDesc.vertexShader = vertexShader.get();
++                    conkerShadow[i].pipeline = device->createGraphicsPipeline(pipelineDesc);
++                }
++            }
++
++            // Reflections: the surfaces' own triangles, hidden by what's in front of them.
++            {
++                layoutBuilder.begin(false, true);
++                layoutBuilder.addPushConstant(0, 0, sizeof(interop::ConkerEffectsCB), RenderShaderStageFlag::VERTEX | RenderShaderStageFlag::PIXEL);
++                layoutBuilder.addDescriptorSet(descriptorSet);
++                layoutBuilder.end();
++                conkerReflection.pipelineLayout = layoutBuilder.create(device);
++
++                const std::unique_ptr<RenderShader> vertexShader = device->createShader(CREATE_SHADER_INPUTS(ConkerReflectionVSBlobDXIL, ConkerReflectionVSBlobSPIRV, ConkerReflectionVSBlobMSL, "VSMain", shaderFormat));
++                const std::unique_ptr<RenderShader> pixelShader = usesMSAA ?
++                    device->createShader(CREATE_SHADER_INPUTS(ConkerReflectionMSPSBlobDXIL, ConkerReflectionMSPSBlobSPIRV, ConkerReflectionMSPSBlobMSL, "PSMain", shaderFormat)) :
++                    device->createShader(CREATE_SHADER_INPUTS(ConkerReflectionPSBlobDXIL, ConkerReflectionPSBlobSPIRV, ConkerReflectionPSBlobMSL, "PSMain", shaderFormat));
++                const RenderInputSlot inputSlot(0, sizeof(float) * 4);
++                const RenderInputElement inputElement("POSITION", 0, 0, RenderFormat::R32G32B32A32_FLOAT, 0, 0);
++                RenderGraphicsPipelineDesc pipelineDesc;
++                pipelineDesc.pipelineLayout = conkerReflection.pipelineLayout.get();
++                pipelineDesc.renderTargetBlend[0] = RenderBlendDesc::AlphaBlend();
++                pipelineDesc.renderTargetBlend[0].srcBlendAlpha = RenderBlend::ZERO;
++                pipelineDesc.renderTargetBlend[0].dstBlendAlpha = RenderBlend::ONE;
++                pipelineDesc.renderTargetFormat[0] = RenderTarget::colorBufferFormat(usesHDR);
++                pipelineDesc.renderTargetCount = 1;
++                pipelineDesc.depthTargetFormat = RenderFormat::D32_FLOAT;
++                pipelineDesc.depthEnabled = true;
++                pipelineDesc.depthFunction = RenderComparisonFunction::LESS_EQUAL;
++                pipelineDesc.multisampling = multisampling;
++                pipelineDesc.inputSlots = &inputSlot;
++                pipelineDesc.inputSlotsCount = 1;
++                pipelineDesc.inputElements = &inputElement;
++                pipelineDesc.inputElementsCount = 1;
++                pipelineDesc.vertexShader = vertexShader.get();
++                pipelineDesc.pixelShader = pixelShader.get();
++                conkerReflection.pipeline = device->createGraphicsPipeline(pipelineDesc);
++
++                // Lava, over a copy of the picture: it looks for what's in front by itself.
++                layoutBuilder.begin(false, true);
++                layoutBuilder.addPushConstant(0, 0, sizeof(interop::ConkerEffectsCB), RenderShaderStageFlag::VERTEX | RenderShaderStageFlag::PIXEL);
++                layoutBuilder.addDescriptorSet(descriptorSet);
++                layoutBuilder.end();
++                conkerLava.pipelineLayout = layoutBuilder.create(device);
++                const std::unique_ptr<RenderShader> lavaShader = device->createShader(CREATE_SHADER_INPUTS(ConkerLavaPSBlobDXIL, ConkerLavaPSBlobSPIRV, ConkerLavaPSBlobMSL, "PSMain", shaderFormat));
++                pipelineDesc.pipelineLayout = conkerLava.pipelineLayout.get();
++                pipelineDesc.renderTargetBlend[0] = RenderBlendDesc::Copy();
++                pipelineDesc.depthTargetFormat = RenderFormat::UNKNOWN;
++                pipelineDesc.depthEnabled = false;
++                pipelineDesc.multisampling = RenderMultisampling();
++                pipelineDesc.pixelShader = lavaShader.get();
++                conkerLava.pipeline = device->createGraphicsPipeline(pipelineDesc);
++            }
++        }
++
+         // Texture Resolve.
+         if (TextureResolvePSBlob != nullptr) {
+             TextureCopyDescriptorSet descriptorSet;
+--- a/src/render/rt64_shader_library.h
++++ b/src/render/rt64_shader_library.h
+@@ -21,6 +21,22 @@
+         ShaderRecord bicubicScaling;
+         ShaderRecord boxFilter;
+         ShaderRecord compose;
++        ShaderRecord conkerLight;
++        ShaderRecord conkerComposite;
++        ShaderRecord conkerLava;
++        ShaderRecord conkerGlowBright;
++        ShaderRecord conkerGlowLess; // takes one picture's bright parts away from another's
++        ShaderRecord conkerGlowBlur;
++        ShaderRecord conkerGlowAdd;
++        ShaderRecord conkerSceneCopy;
++        ShaderRecord conkerReflection;
++        ShaderRecord conkerSmooth;
++        ShaderRecord conkerSpill;
++        ShaderRecord conkerSpillAdd;
++        ShaderRecord conkerFocus;
++        ShaderRecord conkerMotion;
++        ShaderRecord conkerDepth;
++        ShaderRecord conkerShadow[2]; // both sides of the triangles, and the side towards the light
+         ShaderRecord debug;
+         ShaderRecord fbChangesClear;
+         ShaderRecord fbChangesDrawColor;
+--- /dev/null
++++ b/src/shaders/ConkerEffectsPS.hlsl
+@@ -0,0 +1,527 @@
++//
++// RT64
++//
++// Conker: ambient occlusion and shadows worked out from the depth buffer, and the glow around bright things.
++//   DEPTH_COPY     how far ahead everything is, at half the size: what the others read, as the depth itself is slow to
++//   (none)         how much each pixel is occluded (red) and shadowed (green), at half the size
++//   SMOOTH         takes the noise out of a picture at a part of the size
++//   COMPOSITE      the smoothed result, to multiply the picture by
++//   GLOW_BRIGHT    the picture's bright parts, at a quarter of the size
++//   GLOW_BLUR      one direction of the blur
++//   GLOW_ADD       the blurred glow, to add to the picture
++//   SCENE_COPY     the picture as it is, for reflections to look up
++//   REFLECTION     what water and metal reflect, drawn over their own triangles
++//   SPILL          the light bright things throw on what's near them, at a quarter of the size
++//   SPILL_ADD      the smoothed result, to light the picture by
++//   FOCUS          depth of field
++//   MOTION         motion blur, from the camera's movement
++//
++
++#include "shared/rt64_conker_effects.h"
++
++[[vk::push_constant]] ConstantBuffer<ConkerEffectsCB> gConstants : register(b0);
++
++Texture2D<float4> gInput : register(t1);
++#if defined(MULTISAMPLING)
++Texture2DMS<float> gDepth : register(t2);
++float loadDepth(int2 pixel) { return gDepth.Load(pixel, 0); }
++#else
++Texture2D<float> gDepth : register(t2);
++float loadDepth(int2 pixel) { return gDepth.Load(int3(pixel, 0)); }
++#endif
++SamplerState gLinear : register(s5);
++Texture2D<float> gNearDepth : register(t3);
++Texture2D<float> gShadowMap : register(t4);
++
++static const float Sky = 1e6f; // further than this is nothing at all
++
++// How far ahead of the camera a depth is.
++float distanceOf(float depth) {
++    const float ndc = (depth - gConstants.depthAndFrame.y) / gConstants.depthAndFrame.x;
++    return gConstants.projection.w / (gConstants.projection.z + ndc);
++}
++
++int2 clampPixel(int2 pixel) {
++    return clamp(pixel, int2(0, 0), int2(gConstants.params.xy) - 1);
++}
++
++// Where something so far ahead is in front of the camera (x right, y up, z towards the viewer).
++float3 placeAt(float2 pixel, float w) {
++    const float2 n64 = pixel / gConstants.params.xy * gConstants.depthAndFrame.zw;
++    const float2 ndc = (n64 - gConstants.viewport.zw) / gConstants.viewport.xy * float2(1.0f, -1.0f);
++    return float3(ndc * w / gConstants.projection.xy, -w);
++}
++
++float3 viewPosition(float2 pixel, float depth) {
++    return placeAt(pixel, distanceOf(depth));
++}
++
++float2 pixelOf(float3 position) {
++    const float2 ndc = position.xy * gConstants.projection.xy / -position.z;
++    const float2 n64 = ndc * float2(1.0f, -1.0f) * gConstants.viewport.xy + gConstants.viewport.zw;
++    return n64 / gConstants.depthAndFrame.zw * gConstants.params.xy;
++}
++
++// The depth at half the size: its pixel (x, y) is the picture's (2x + 1, 2y + 1).
++int2 clampHalf(int2 pixel) {
++    return clamp(pixel, int2(0, 0), max(int2(gConstants.params.xy) / 2, 1) - 1);
++}
++
++float halfDistance(int2 pixel) {
++    return gNearDepth.Load(int3(clampHalf(pixel), 0));
++}
++
++float3 halfPosition(int2 pixel) {
++    pixel = clampHalf(pixel);
++    return placeAt(float2(pixel * 2) + 1.5f, gNearDepth.Load(int3(pixel, 0)));
++}
++
++// How far ahead what's at a pixel of the whole picture is.
++float distanceNear(float2 pixel) {
++    return halfDistance(int2(pixel) / 2);
++}
++
++#if defined(COMPOSITE) || defined(SPILL_ADD)
++// What was worked out at a part of the size, at the whole: between the four around it, those as far away as this pixel.
++float3 upscaled(float2 position, float w) {
++    const float step = gConstants.params.w * 2.0f;
++    const float2 at = (floor(position) - (step - 1.0f)) / step;
++    const float2 base = floor(at), part = at - base;
++    const int2 size = max(int2(gConstants.params.xy) / int(step), 1);
++    float3 sum = 0.0f;
++    float total = 0.0f;
++    for (int i = 0; i < 4; i++) {
++        const int2 corner = int2(i & 1, i >> 1);
++        const int2 p = clamp(int2(base) + corner, int2(0, 0), size - 1);
++        const float2 share = lerp(1.0f - part, part, float2(corner));
++        const float off = abs(halfDistance(gConstants.params.w > 1.5f ? p * 2 + 1 : p) - w);
++        const float weight = (share.x * share.y + 0.02f) * (saturate(2.0f - off / (w * 0.012f + 3.0f)) + 1e-3f);
++        sum += gInput.Load(int3(p, 0)).rgb * weight;
++        total += weight;
++    }
++
++    return sum / total;
++}
++#endif
++
++#if defined(DEPTH_COPY)
++float4 PSMain(in float4 pos : SV_Position, in float2 uv : TEXCOORD0) : SV_TARGET {
++    const float depth = loadDepth(clampPixel(int2(pos.xy) * 2 + 1));
++    return float4(depth >= 1.0f ? Sky * 2.0f : distanceOf(depth), 0.0f, 0.0f, 1.0f);
++}
++#elif defined(SMOOTH)
++// The noise repeats every 4x4 pixels, so averaging that many takes it out. Only the same surface counts, and all of it the same.
++float4 PSMain(in float4 pos : SV_Position, in float2 uv : TEXCOORD0) : SV_TARGET {
++    const int times = int(gConstants.params.w); // of the half size pixels
++    const int2 size = max(int2(gConstants.params.xy) / (2 * times), 1);
++    const int2 pixel = int2(pos.xy);
++    const int2 half2 = pixel * times + (times - 1);
++    const float w = halfDistance(half2);
++    if (w >= Sky) {
++        return gInput.Load(int3(pixel, 0));
++    }
++
++    const float r = halfDistance(half2 + int2(1, 0)) - w, l = w - halfDistance(half2 - int2(1, 0));
++    const float d = halfDistance(half2 + int2(0, 1)) - w, u = w - halfDistance(half2 - int2(0, 1));
++    const float2 slope = float2(abs(r) < abs(l) ? r : l, abs(d) < abs(u) ? d : u);
++    float3 sum = 0.0f;
++    float total = 0.0f;
++    for (int y = -1; y < 3; y++) {
++        for (int x = -1; x < 3; x++) {
++            const int2 p = clamp(pixel + int2(x, y), int2(0, 0), size - 1);
++            const int2 other = p * times + (times - 1);
++            const float off = abs(halfDistance(other) - w - dot(slope, float2(other - half2)));
++            const float weight = saturate(2.0f - off / (w * 0.008f + 2.0f)) + 1e-4f;
++            sum += gInput.Load(int3(p, 0)).rgb * weight;
++            total += weight;
++        }
++    }
++
++    return float4(sum / total, 1.0f);
++}
++#elif defined(COMPOSITE)
++float4 PSMain(in float4 pos : SV_Position, in float2 uv : TEXCOORD0) : SV_TARGET {
++    const float depth = loadDepth(int2(pos.xy));
++    if (depth >= 1.0f) {
++        discard;
++    }
++
++    const float2 light = upscaled(pos.xy, distanceOf(depth)).rg;
++    const float3 shadow = lerp(float3(0.36f, 0.38f, 0.48f), 1.0f, light.g);
++    return float4(light.r * lerp(1.0f, shadow, gConstants.params.z), 1.0f);
++}
++#elif defined(GLOW_BRIGHT)
++float4 PSMain(in float4 pos : SV_Position, in float2 uv : TEXCOORD0) : SV_TARGET {
++    const float2 texel = 1.0f / gConstants.params.xy;
++    float3 color = 0.0f;
++    for (int y = 0; y < 2; y++) {
++        for (int x = 0; x < 2; x++) {
++            const float3 c = gInput.SampleLevel(gLinear, uv + (float2(x, y) * 2.0f - 1.0f) * texel, 0).rgb;
++            const float bright = max(c.r, max(c.g, c.b));
++            const float keep = smoothstep(0.8f, 1.0f, bright);
++            color += c * keep * 0.25f;
++        }
++    }
++
++    return float4(color * gConstants.params.z, 1.0f);
++}
++#elif defined(GLOW_BLUR)
++float4 PSMain(in float4 pos : SV_Position, in float2 uv : TEXCOORD0) : SV_TARGET {
++    float3 color = 0.0f;
++    float total = 0.0f;
++    for (int i = -8; i <= 8; i++) {
++        const float weight = exp(-float(i * i) / 28.0f);
++        color += gInput.SampleLevel(gLinear, uv + gConstants.blur.xy * float(i), 0).rgb * weight;
++        total += weight;
++    }
++
++    return float4(color / total, 1.0f);
++}
++#elif defined(SCENE_COPY)
++float4 PSMain(in float4 pos : SV_Position, in float2 uv : TEXCOORD0) : SV_TARGET {
++    return float4(gInput.SampleLevel(gLinear, uv, 0).rgb, 1.0f);
++}
++#elif defined(REFLECTION)
++float brightness(float2 uv) {
++    return dot(gInput.SampleLevel(gLinear, uv, 0).rgb, float3(0.3f, 0.6f, 0.1f));
++}
++
++float4 PSMain(in float4 pos : SV_Position) : SV_TARGET {
++    const float3 p = viewPosition(pos.xy, pos.z);
++    const float3 look = normalize(p);
++    const float3 up = gConstants.lightAndAO.xyz;
++    const bool metal = gConstants.params.w > 0.5f;
++    const bool steel = gConstants.params.w > 1.5f; // worn: a sheen, not a mirror
++    if (!metal && (dot(look, up) > -0.01f)) {
++        discard; // from under the water
++    }
++
++    // The water's own moving texture ripples what it reflects.
++    const float2 uv = pos.xy / gConstants.params.xy;
++    const float2 texel = float2(4.0f / 1080.0f * gConstants.params.y / gConstants.params.x, 4.0f / 1080.0f);
++    const float2 slope = float2(brightness(uv + float2(texel.x, 0.0f)) - brightness(uv - float2(texel.x, 0.0f)),
++        brightness(uv + float2(0.0f, texel.y)) - brightness(uv - float2(0.0f, texel.y)));
++    const float3 side = normalize(cross(look, up));
++    const float3 ahead = cross(up, side);
++    float3 normal = normalize(up + (side * slope.x + ahead * slope.y) * 0.22f);
++    if (metal) {
++        normal = normalize(cross(ddy(p), ddx(p)));
++        normal = dot(normal, look) > 0.0f ? -normal : normal;
++        normal = normalize(normal + (side * slope.x + ahead * slope.y) * 0.1f);
++    }
++    float3 ray = reflect(look, normal);
++    if (!metal) {
++        ray = normalize(ray + up * max(0.02f - dot(ray, up), 0.0f)); // never into the water
++    }
++
++    const int Steps = 48;
++    const float Length = 6000.0f;
++    float before = 0.0f;
++    float3 color = 0.0f;
++    float found = 0.0f;
++    float far = 0.0f;
++    float2 last = uv;
++    bool sky = false;
++    for (int i = 1; i <= Steps; i++) {
++        const float along = float(i) / float(Steps);
++        const float t = Length * along * along * along + (metal ? 8.0f : 4.0f) * i;
++        const float3 q = p + ray * t;
++        const float2 at = pixelOf(q);
++        if ((q.z > -8.0f) || any(at < 0.0f) || any(at >= gConstants.params.xy)) {
++            break;
++        }
++
++        last = at / gConstants.params.xy;
++        const float there = distanceNear(at);
++        sky = (there >= Sky);
++        const float behind = -q.z - there;
++        if (!sky && (behind > 0.0f)) {
++            if (behind < (t - before) * 1.5f + 30.0f) {
++                float low = before, high = t;
++                for (int r = 0; r < 6; r++) {
++                    const float middle = (low + high) * 0.5f;
++                    const float3 m = p + ray * middle;
++                    if (-m.z - distanceNear(pixelOf(m)) > 0.0f) {
++                        high = middle;
++                    }
++                    else {
++                        low = middle;
++                    }
++                }
++
++                // Only where it met a surface. Where it slipped behind something's edge, what it met is out of the camera's sight.
++                const float3 m = p + ray * high;
++                const float past = -m.z - distanceNear(pixelOf(m));
++                if (past < (high - low) * 2.0f + 3.0f - m.z * 0.006f) {
++                    last = pixelOf(m) / gConstants.params.xy;
++                    far = high;
++                    found = 1.0f;
++                }
++            }
++
++            break;
++        }
++
++        before = t;
++    }
++
++    if ((found == 0.0f) && (steel || !sky)) {
++        discard;
++    }
++
++    color = gInput.SampleLevel(gLinear, last, 0).rgb;
++    if (steel) {
++        // The further what it reflects, the more blurred.
++        const float radius = 0.004f + 0.05f * far / (far - p.z);
++        for (int i = 1; i <= 16; i++) {
++            float sine, cosine;
++            sincos(float(i) * 2.39996323f, sine, cosine);
++            const float2 off = float2(cosine * gConstants.params.y / gConstants.params.x, sine) * sqrt(float(i) / 16.0f) * radius;
++            color += gInput.SampleLevel(gLinear, clamp(last + off, 0.002f, 0.998f), 0).rgb;
++        }
++
++        color /= 17.0f;
++    }
++
++    // Fades out toward the picture's sides, past which there's nothing to look up.
++    const float2 side01 = min(last, 1.0f - last);
++    const float inside = smoothstep(0.0f, 0.12f, side01.x) * smoothstep(0.0f, 0.12f, side01.y);
++    const float fresnel = (metal ? 0.3f : 0.2f) + (metal ? 0.5f : 0.8f) * pow(1.0f - saturate(dot(-look, normal)), 3.0f);
++    const float fade = 1.0f - smoothstep(4000.0f, 8000.0f, -p.z);
++    const float worn = steel ? 0.55f * (1.0f - smoothstep(500.0f, 2500.0f, far)) : 1.0f;
++    return float4(color, fresnel * inside * fade * worn * gConstants.lightAndAO.w);
++}
++#elif defined(LAVA)
++// Black over what's as hot as lava, and nothing over the rest of the level or what's in front of it.
++float4 PSMain(in float4 pos : SV_Position) : SV_TARGET {
++    const float2 pixel = pos.xy * gConstants.blur.zw;
++    const float w = -viewPosition(pixel, pos.z).z;
++    if (w - distanceNear(pixel) > 10.0f + w * 0.03f) {
++        discard;
++    }
++
++    const float3 c = gInput.SampleLevel(gLinear, pixel / gConstants.params.xy, 0).rgb;
++    const float lava = smoothstep(0.88f, 0.98f, c.r) * smoothstep(0.45f, 0.62f, c.g) * (1.0f - smoothstep(0.12f, 0.25f, c.b));
++    return float4(c * (1.0f - lava), 1.0f);
++}
++#elif defined(SPILL)
++float4 PSMain(in float4 pos : SV_Position, in float2 uv : TEXCOORD0) : SV_TARGET {
++    const int2 half2 = int2(pos.xy) * 2 + 1;
++    const float3 p = halfPosition(half2);
++    const float w = -p.z;
++    if (w >= Sky) {
++        return float4(0.0f, 0.0f, 0.0f, 1.0f);
++    }
++
++    const float2 pixel = float2(half2 * 2) + 1.5f;
++    const float3 r = halfPosition(half2 + int2(1, 0)) - p, l = p - halfPosition(half2 - int2(1, 0));
++    const float3 d = halfPosition(half2 + int2(0, 1)) - p, u = p - halfPosition(half2 - int2(0, 1));
++    float3 normal = normalize(cross(abs(d.z) < abs(u.z) ? d : u, abs(r.z) < abs(l.z) ? r : l));
++    normal = dot(normal, p) > 0.0f ? -normal : normal;
++
++    static const float order[16] = { 0, 8, 2, 10, 12, 4, 14, 6, 3, 11, 1, 9, 15, 7, 13, 5 };
++    const float noise = (order[(int(pos.y) & 3) * 4 + (int(pos.x) & 3)] + 0.5f) / 16.0f;
++    const float Radius = 600.0f;
++    const float radiusPixels = min(Radius * gConstants.projection.y / w * gConstants.viewport.y / gConstants.depthAndFrame.w * gConstants.params.y, gConstants.params.y * 0.45f);
++    float3 light = 0.0f;
++    const int Samples = 28;
++    for (int i = 0; i < Samples; i++) {
++        const float along = (float(i) + noise) / float(Samples);
++        const float angle = along * 6.2831853f * 7.0f + noise * 6.2831853f;
++        float sine, cosine;
++        sincos(angle, sine, cosine);
++        const float2 at = pixel + float2(cosine, sine) * (along * radiusPixels + 2.0f);
++        if (any(at < 0.0f) || any(at >= gConstants.params.xy)) {
++            continue;
++        }
++
++        const float there = distanceNear(at);
++        if (there >= Sky) {
++            continue; // the sky isn't a lamp
++        }
++
++        const float3 to = placeAt(at, there) - p;
++        const float away = length(to) + 1.0f;
++        // Only the bright parts, spread out a little so that even a candle's flame is found.
++        const float3 c = gInput.SampleLevel(gLinear, at / gConstants.params.xy, 0).rgb;
++        const float reach = max(1.0f - away / Radius, 0.0f);
++        // Flames are see-through and not in the depth: what's there is behind them. So they count as standing off it.
++        light += c * reach * saturate(dot(to / away, normal) * 0.5f + 0.5f);
++    }
++
++    // By the cube root: a candle takes up next to nothing of the picture, and still lights the wall by it.
++    light /= float(Samples);
++    const float most = max(light.r, max(light.g, light.b));
++    return float4(light * (min(pow(most, 1.0f / 3.0f) * 5.0f * smoothstep(0.0f, 0.0003f, most), 1.0f) / max(most, 1e-6f)), 1.0f);
++}
++#elif defined(SPILL_ADD)
++float4 PSMain(in float4 pos : SV_Position, in float2 uv : TEXCOORD0) : SV_TARGET {
++    const float depth = loadDepth(int2(pos.xy));
++    if (depth >= 1.0f) {
++        discard;
++    }
++
++    // The picture is multiplied by this and added to itself: light on the surface's own colour.
++    return float4(upscaled(pos.xy, distanceOf(depth)) * gConstants.params.z, 0.0f);
++}
++#elif defined(FOCUS)
++// How blurred something at a distance is, 0 to 1.
++float blurOf(float w) {
++    const float from = max(gConstants.blur.x, 120.0f), to = max(gConstants.blur.y, 120.0f);
++    const float far = smoothstep(to * 1.6f + 250.0f, to * 4.0f + 2200.0f, w);
++    const float near = 1.0f - smoothstep(from * 0.18f, from * 0.45f, w);
++    return max(far, near);
++}
++
++float4 PSMain(in float4 pos : SV_Position, in float2 uv : TEXCOORD0) : SV_TARGET {
++    const float depth = loadDepth(int2(pos.xy));
++    const float blur = blurOf(depth >= 1.0f ? Sky : distanceOf(depth));
++    if (blur < 0.02f) {
++        discard;
++    }
++
++    const float radius = blur * gConstants.params.z * gConstants.params.y;
++    float3 sum = gInput.SampleLevel(gLinear, uv, 0).rgb;
++    float total = 1.0f;
++    for (int i = 1; i <= 20; i++) {
++        float sine, cosine;
++        sincos(float(i) * 2.39996323f, sine, cosine);
++        const float2 at = pos.xy + float2(cosine, sine) * sqrt(float(i) / 20.0f) * radius;
++        // What's sharp doesn't smear into what isn't.
++        const float weight = blurOf(distanceNear(at)) + 0.02f;
++        sum += gInput.SampleLevel(gLinear, at / gConstants.params.xy, 0).rgb * weight;
++        total += weight;
++    }
++
++    return float4(sum / total, smoothstep(0.02f, 0.3f, blur));
++}
++#elif defined(MOTION)
++// 0 on what the camera follows, which hardly moves in the picture, to 1 away from it.
++float moving(float3 position) {
++    return smoothstep(110.0f, 190.0f, length(position - float3(0.0f, 0.0f, -gConstants.params.w)));
++}
++
++float4 PSMain(in float4 pos : SV_Position, in float2 uv : TEXCOORD0) : SV_TARGET {
++    const float depth = min(loadDepth(int2(pos.xy)), 0.99999f);
++    const float3 p = viewPosition(pos.xy, depth);
++    const float4 here = float4(p, 1.0f);
++    const float3 before = float3(dot(here, gConstants.lightAndAO), dot(here, gConstants.blur), dot(here, gConstants.extra));
++    if (before.z > -8.0f) {
++        discard;
++    }
++
++    float2 path = (pos.xy - pixelOf(before)) * gConstants.params.z;
++    const float length2 = length(path);
++    const float amount = moving(p) * smoothstep(1.5f, 5.0f, length2 * 1080.0f / gConstants.params.y);
++    if (amount <= 0.0f) {
++        discard;
++    }
++
++    path *= min(1.0f, gConstants.params.y * 0.03f / length2);
++    float3 sum = gInput.SampleLevel(gLinear, uv, 0).rgb;
++    float total = 1.0f;
++    for (int i = 0; i < 12; i++) {
++        const int2 at = clampPixel(int2(pos.xy + path * ((float(i) + 0.5f) / 12.0f - 0.5f)));
++        const float weight = moving(placeAt(float2(at) + 0.5f, distanceNear(float2(at))));
++        sum += gInput.SampleLevel(gLinear, (float2(at) + 0.5f) / gConstants.params.xy, 0).rgb * weight;
++        total += weight;
++    }
++
++    return float4(sum / total, amount);
++}
++#elif defined(GLOW_ADD)
++float4 PSMain(in float4 pos : SV_Position, in float2 uv : TEXCOORD0) : SV_TARGET {
++    return float4(gInput.SampleLevel(gLinear, uv, 0).rgb * gConstants.params.w, 0.0f);
++}
++#else
++// How much of the light what's in the shadow maps keeps from a place, 0 to 1.
++float shadowAt(float3 place, float noise) {
++    const float4 view = float4(place, 1.0f);
++    float2 at = float2(dot(gConstants.blur, view), dot(gConstants.extra, view));
++    const float deep = dot(gConstants.shadowDepth, view);
++    const float reach = max(abs(at.x), abs(at.y));
++    if (reach >= 1.0f) {
++        return 0.0f;
++    }
++
++    const bool close = reach * ConkerShadowFarTimes < 0.98f;
++    at = close ? at * ConkerShadowFarTimes : at;
++    const float2 middle = (at * float2(0.5f, -0.5f) + 0.5f) * ConkerShadowTile + float2(0.0f, close ? 0.0f : ConkerShadowTile);
++    const float2 least = float2(1.0f, (close ? 0.0f : ConkerShadowTile) + 1.0f), most = least + ConkerShadowTile - 3.0f;
++    const float slack = close ? 4.0f : 12.0f;
++    const int Samples = 6;
++    float things = 0.0f, level = 0.0f;
++    for (int i = 0; i < Samples; i++) {
++        float sine, cosine;
++        sincos((float(i) + noise) * 2.39996323f + noise * 6.2831853f, sine, cosine);
++        const float2 off = float2(cosine, sine) * sqrt((float(i) + 0.5f) / float(Samples)) * (close ? 2.6f : 1.3f);
++        const int2 pixel = int2(clamp(middle + off, least, most));
++        // How far above, towards the light. The higher, the fainter: there's light from the sides as well, and a roof
++        // or a cliff far up doesn't put everything under it in the dark.
++        const float thing = (deep - gShadowMap.Load(int3(pixel, 0))) * ConkerShadowDeep;
++        const float ground = (deep - gShadowMap.Load(int3(pixel + int2(int(ConkerShadowTile), 0), 0))) * ConkerShadowDeep;
++        things += thing > slack ? 1.0f - smoothstep(250.0f, 800.0f, thing) : 0.0f;
++        level += ground > slack ? 1.0f - smoothstep(180.0f, 600.0f, ground) : 0.0f;
++    }
++
++    return max(things, level) / float(Samples) * (1.0f - smoothstep(0.8f, 1.0f, reach));
++}
++
++float4 PSMain(in float4 pos : SV_Position, in float2 uv : TEXCOORD0) : SV_TARGET {
++    const int2 pixel = int2(pos.xy);
++    const float3 p = halfPosition(pixel);
++    const float w = -p.z;
++    if (w >= Sky) {
++        return float4(1.0f, 1.0f, 1.0f, 1.0f);
++    }
++
++    // Fades out far away, where the depth is coarse and the fog takes over.
++    const float fade = 1.0f - smoothstep(2500.0f, 5000.0f, w);
++    if (fade <= 0.0f) {
++        return float4(1.0f, 1.0f, 1.0f, 1.0f);
++    }
++
++    // The surface's direction, from the closer neighbour on each side.
++    const float3 r = halfPosition(pixel + int2(1, 0)) - p, l = p - halfPosition(pixel - int2(1, 0));
++    const float3 d = halfPosition(pixel + int2(0, 1)) - p, u = p - halfPosition(pixel - int2(0, 1));
++    float3 normal = normalize(cross(abs(d.z) < abs(u.z) ? d : u, abs(r.z) < abs(l.z) ? r : l));
++    normal = dot(normal, p) > 0.0f ? -normal : normal;
++
++    // A different start for each pixel of a 4x4 block.
++    static const float order[16] = { 0, 8, 2, 10, 12, 4, 14, 6, 3, 11, 1, 9, 15, 7, 13, 5 };
++    const float noise = (order[(pixel.y & 3) * 4 + (pixel.x & 3)] + 0.5f) / 16.0f;
++
++    float occlusion = 0.0f;
++    if (gConstants.lightAndAO.w > 0.0f) {
++        const float Radius = 170.0f; // (creases as well as whole corners)
++        const float radiusPixels = 0.5f * min(Radius * gConstants.projection.y / w * gConstants.viewport.y / gConstants.depthAndFrame.w * gConstants.params.y, gConstants.params.y * 0.3f);
++        if (radiusPixels > 0.75f) {
++            const int Samples = 14;
++            for (int i = 0; i < Samples; i++) {
++                const float along = (float(i) + noise) / float(Samples);
++                const float angle = along * 6.2831853f * 5.0f + noise * 6.2831853f;
++                float sine, cosine;
++                sincos(angle, sine, cosine);
++                const float3 to = halfPosition(pixel + int2(floor(float2(cosine, sine) * (along * along * radiusPixels + 0.7f) + 0.5f))) - p;
++                const float square = dot(to, to);
++                const float near = max(1.0f - sqrt(square) / Radius, 0.0f);
++                occlusion += near * max(dot(to, normal) - 0.003f * w - 0.3f, 0.0f) / (sqrt(square) + 0.5f);
++            }
++
++            occlusion = saturate(occlusion / float(Samples) * 4.2f) * gConstants.lightAndAO.w * fade;
++        }
++    }
++
++    float shadow = 0.0f;
++    if (gConstants.params.z > 0.0f) {
++        // Surfaces turned away are already dark in the game's own colours.
++        const float3 light = gConstants.lightAndAO.xyz;
++        const float facing = smoothstep(0.1f, 0.35f, dot(normal, light));
++        if (facing > 0.0f) {
++            shadow = shadowAt(p + normal * (2.0f + w * 0.002f), noise) * facing * fade;
++        }
++    }
++
++    return float4(1.0f - occlusion, 1.0f - shadow, 1.0f, 1.0f);
++}
++#endif
+--- /dev/null
++++ b/src/shaders/ConkerReflectionVS.hlsl
+@@ -0,0 +1,18 @@
++//
++// RT64
++//
++// Conker: water's and metal's own triangles again, for their reflections. As RasterVS places them.
++//
++
++#include "shared/rt64_conker_effects.h"
++
++[[vk::push_constant]] ConstantBuffer<ConkerEffectsCB> gConstants : register(b0);
++
++void VSMain(in float4 iPosition : POSITION, out float4 pos : SV_Position) {
++    const float2 frame = gConstants.depthAndFrame.zw;
++    pos = iPosition;
++    pos.xy = (pos.xy - frame / 2.0f) / float2(frame.x / 2.0f, frame.y / -2.0f);
++    pos.xyz *= pos.w;
++    pos.xy += gConstants.blur.xy * pos.w;
++    pos.z -= 0.00002f * pos.w; // (metal is in the depth buffer already)
++}
+--- /dev/null
++++ b/src/shaders/ConkerShadowVS.hlsl
+@@ -0,0 +1,16 @@
++//
++// RT64
++//
++// Conker: the scene's solid triangles as the light sees them, for the shadows. From where RSPProcessCS put them on the
++// screen, back to where they are in front of the camera (also what's beside or behind it), then to the light's view.
++//
++
++#include "shared/rt64_conker_effects.h"
++
++[[vk::push_constant]] ConstantBuffer<ConkerEffectsCB> gConstants : register(b0);
++
++void VSMain(in float4 iPosition : POSITION, out float4 pos : SV_Position) {
++    const float2 ndc = (iPosition.xy - gConstants.viewport.zw) / gConstants.viewport.xy * float2(1.0f, -1.0f);
++    const float4 view = float4(ndc * iPosition.w / gConstants.projection.xy, -iPosition.w, 1.0f);
++    pos = float4(dot(gConstants.blur, view) * gConstants.params.z, dot(gConstants.extra, view) * gConstants.params.z, dot(gConstants.shadowDepth, view), 1.0f);
++}
+--- /dev/null
++++ b/src/shared/rt64_conker_effects.h
+@@ -0,0 +1,38 @@
++//
++// RT64
++//
++
++#pragma once
++
++#include "shared/rt64_hlsl.h"
++
++#ifdef HLSL_CPU
++namespace interop {
++#endif
++    // Conker: the screen-space effects (render/rt64_conker_effects.h). Lengths are the game's own units: Conker is about 100 tall.
++    // Some passes use the fields differently:
++    //   Reflections: lightAndAO is which way is up, in view space, and how strong they are; blur is the half pixel offset; params.w is 1 on metal, 2 on steel walls and floors.
++    //   Shadows: blur, extra and shadowDepth take a place in front of the camera to the light's view: across, up (each -1 to 1 over the far map) and
++    //   how deep (0 to 1). Drawing the maps, params.z is how much closer the near map looks.
++    //   Smoothing and adding what was worked out at a part of the size: params.w is 1 at half the size, 2 at a quarter.
++    //   Focus and motion blur: params.z is the strength, params.w the distance in focus. (Focus: blur.x and y are from where to where it's sharp.)
++    struct ConkerEffectsCB {
++        float4 projection;     // The projection matrix's [0][0], [1][1], [2][2] and [3][2].
++        float4 viewport;       // The N64 viewport's scale and translation, x and y.
++        float4 depthAndFrame;  // The viewport's depth scale and translation, and the N64 frame's size.
++        float4 lightAndAO;     // Where the light comes from, in view space, and the ambient occlusion's strength.
++        float4 params;         // The target's size, the shadows' strength, and the glow's.
++        float4 blur;           // The step from one blur sample to the next, in UV.
++        float4 extra;
++        float4 shadowDepth;
++        // Motion blur: lightAndAO, blur and extra take a place seen now to where the last frame's camera saw it (x, y and z).
++    };
++
++    // The shadow maps, side by side in one texture: the near ones over the far ones, the things in the level left and the level itself right.
++    static const float ConkerShadowTile = 1536.0f;     // pixels across each
++    static const float ConkerShadowNear = 1300.0f;     // how far each way from its middle the near one reaches
++    static const float ConkerShadowFarTimes = 4.0f;    // and the far one, times that
++    static const float ConkerShadowDeep = 12000.0f;    // from the nearest to the light to the furthest
++#ifdef HLSL_CPU
++};
++#endif

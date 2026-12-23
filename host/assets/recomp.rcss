@@ -17,6 +17,9 @@
 .conker-heading {
     font-effect: outline(3dp #f2c040), shadow(2dp 4dp #000000);
 }
+.conker-photo-name {
+    font-effect: outline(2dp #000000), shadow(1dp 2dp #000000);
+}
 .conker-title {
     font-effect: outline(5dp #e9b33a), shadow(3dp 5dp #000000);
 }

@@ -21,6 +21,8 @@
 #include "conker.hpp"
 
 extern "C" volatile int rt64_conker_smooth_shading; // RT64 (rt64_rsp.cpp, patches/rt64_conker.patch)
+extern "C" volatile int rt64_conker_ambient_occlusion, rt64_conker_shadows, rt64_conker_glow, rt64_conker_reflections,
+    rt64_conker_depth_of_field, rt64_conker_motion_blur; // RT64 (rt64_conker_effects.cpp, patches/rt64_effects.patch)
 
 namespace {
     namespace gfx = recompui::config::graphics::options;
@@ -36,6 +38,7 @@ namespace {
     // tab (an on/off switch on the Conker tab, and the mouse's own switch): carried over once loaded.
     std::optional<FreeCamera> free_camera_carried;
     std::atomic<bool> crosshair_on{ true };
+    std::atomic<uint32_t> crosshair_style{ 0 }, crosshair_color{ 0 };
     // qol.cpp's options.
     std::atomic<bool> saving_icon_on{ true }, pause_unfocused_on{ true }, skip_cutscene_on{ false };
     std::atomic<bool> toggle_r_on{ false }, toggle_z_on{ false }, reduce_motion_on{ false }, always_hud_on{ false }, longer_spin_on{ false };
@@ -57,6 +60,12 @@ namespace {
         const std::string shading = "conker_shading";
         const std::string show_fps = "show_fps"; // (fps_counter.cpp)
         const std::string conker_detail = "conker_detail"; // (model_detail.cpp)
+        const std::string ambient_occlusion = "ambient_occlusion";
+        const std::string shadows = "shadows";
+        const std::string glow = "light_glow";
+        const std::string reflections = "reflections";
+        const std::string depth_of_field = "depth_of_field";
+        const std::string motion_blur = "motion_blur";
     }
     enum class ConkerDetail : uint32_t { AlwaysHighest, Original };
     std::atomic<bool> conker_detail_highest{ true };
@@ -114,6 +123,35 @@ namespace {
             "<br /><recomp-color primary>Smooth</recomp-color>: worked out for every pixel, for soft, round pools of light.",
             { { Shading::Original, "Original", "Original" }, { Shading::Smooth, "Smooth", "Smooth" } },
             Shading::Original);
+        // Drawn over the finished 3D picture (rt64_conker_effects.cpp): never the HUD or the menus, and not in split screen.
+        struct Effect { const std::string& id; const char* name; const char* description; volatile int* on; };
+        static const Effect effects[] = {
+            { extra::shadows, "Shadows",
+                "Characters and things cast soft shadows on what's around them, in place of the game's own simple one for Conker."
+                "<br /><br />The N64 game doesn't have this. Not used in split screen.", &rt64_conker_shadows },
+            { extra::ambient_occlusion, "Ambient Occlusion",
+                "Softly darkens corners, creases and where things meet the ground, for more depth."
+                "<br /><br />The N64 game doesn't have this. Not used in split screen.", &rt64_conker_ambient_occlusion },
+            { extra::reflections, "Reflections",
+                "Water and shiny metal reflect the world around them."
+                "<br /><br />The N64 game doesn't have this. Not used in split screen.", &rt64_conker_reflections },
+            { extra::glow, "Light Glow",
+                "Fire, lamps and other bright things glow, and light up what's near them in their own colour."
+                "<br /><br />The N64 game doesn't have this. Not used in split screen.", &rt64_conker_glow },
+            { extra::depth_of_field, "Depth of Field",
+                "What's far behind Conker, or right in front of the camera, goes softly out of focus, as in a film."
+                "<br /><br />The N64 game doesn't have this. Not used in split screen.", &rt64_conker_depth_of_field },
+            { extra::motion_blur, "Motion Blur",
+                "The world blurs a little as the camera moves quickly. Conker stays sharp."
+                "<br /><br />The N64 game doesn't have this. Not used in split screen.", &rt64_conker_motion_blur },
+        };
+        for (const Effect& effect : effects) {
+            graphics.add_enum_option(effect.id, effect.name, effect.description, { { 0u, "Off", "Off" }, { 1u, "On", "On" } }, 0u);
+            graphics.add_option_change_callback(effect.id,
+                [on = effect.on](recomp::config::ConfigValueVariant cur, recomp::config::ConfigValueVariant, recomp::config::OptionChangeContext) {
+                    *on = std::get<uint32_t>(cur) != 0 ? 1 : 0;
+                });
+        }
         graphics.add_enum_option(extra::show_fps, "Show FPS",
             "Shows the frame rate in the top-right corner while you play, to spot slowdowns."
             "<br /><recomp-color primary>FPS</recomp-color> is the frames drawn to the screen each second (with the smooth frame rate, "
@@ -177,6 +215,12 @@ namespace {
                 { Tab::Graphics, extra::texture_filter, e(TextureFilter::N64), e(TextureFilter::Smooth) },
                 { Tab::Graphics, extra::upscale_2d, e(Upscale2D::Original), e(Upscale2D::All) },
                 { Tab::Graphics, extra::shading, e(Shading::Original), e(Shading::Smooth) },
+                { Tab::Graphics, extra::shadows, 0u, 1u },
+                { Tab::Graphics, extra::ambient_occlusion, 0u, 1u },
+                { Tab::Graphics, extra::reflections, 0u, 1u },
+                { Tab::Graphics, extra::glow, 0u, 1u },
+                { Tab::Graphics, extra::depth_of_field, 0u, 1u },
+                { Tab::Graphics, extra::motion_blur, 0u, 1u },
                 { Tab::Graphics, extra::conker_detail, e(ConkerDetail::Original), e(ConkerDetail::AlwaysHighest) },
                 // Only matters below the window's resolution, as in Classic.
                 { Tab::Graphics, extra::screen_filter, e(ScreenFilter::Sharp), std::nullopt },
@@ -202,6 +246,8 @@ namespace {
                 { Tab::General, "aim_swap_sticks", e(0u /* Off */), e(1u /* On */) },
                 { Tab::General, "aim_move_while_shooting", e(0u /* Off */), e(1u /* On */) },
                 { Tab::General, "aim_face_camera", e(0u /* Off */), e(1u /* On */) },
+                // Small pushes of the stick aim slowly.
+                { Tab::General, "aim_stick_fine", e(0u /* Off */), e(1u /* On */) },
             };
             return list;
         }();
@@ -279,7 +325,7 @@ namespace {
 
     // Launcher Poster's description, with a picture of the poster picked (Random: all of them, small). The
     // pictures (assets/menu/poster_preview_<n>.png) are loaded by frontend.cpp.
-    constexpr uint32_t launcher_posters = 9;
+    constexpr uint32_t launcher_posters = 10;
     std::string launcher_poster_about(uint32_t choice) {
         std::string about = "The picture behind the launcher's menu. It changes as soon as you pick one, and the picture "
             "below shows it.<br /><recomp-color primary>Current</recomp-color>: the collage of the game's moments. "
@@ -288,6 +334,8 @@ namespace {
             "<recomp-color primary>Dollar Eyes</recomp-color>, <recomp-color primary>Panther King</recomp-color> and "
             "<recomp-color primary>Three Scenes</recomp-color>: scenes from the game's opening. "
             "<recomp-color primary>Gregg</recomp-color> and <recomp-color primary>Berri</recomp-color>: two of the characters you meet. "
+            "<recomp-color primary>Christmas</recomp-color>: Conker's idea of a merry one. It also takes Current's place by itself from "
+            "December 18 to January 6. "
             "<recomp-color primary>Random</recomp-color>: a different one each time you start.<br /><br />";
         if (choice < launcher_posters) {
             about += "<img src=\"?/conker/poster_preview_" + std::to_string(choice) + "\" style=\"width: 480dp; height: 270dp;\" />";
@@ -338,7 +386,7 @@ namespace {
             });
         conker.add_bool_option(
             "aiming_crosshair", "Aiming Crosshair",
-            "Shows a <recomp-color primary>red dot</recomp-color> in the middle of the screen while Conker aims a gun that shoots "
+            "Shows a <recomp-color primary>crosshair</recomp-color> in the middle of the screen while Conker aims a gun that shoots "
             "straight (the shotgun, the magnum), where the shot goes. Not for thrown things (the knives, the slingshot): they "
             "fly in an arc, so no one spot is right at every distance. It stays hidden when you just look around with R, and "
             "during cutscenes. The sniper scope keeps its own crosshair; the original game has none elsewhere.",
@@ -346,6 +394,18 @@ namespace {
         conker.add_option_change_callback("aiming_crosshair",
             [](recomp::config::ConfigValueVariant cur, recomp::config::ConfigValueVariant, recomp::config::OptionChangeContext) {
                 crosshair_on = std::get<bool>(cur);
+            });
+        conker.add_enum_option("crosshair_style", "Crosshair Style", "What the Aiming Crosshair looks like.",
+            { { 0u, "Dot", "Dot" }, { 1u, "Cross", "Cross" }, { 2u, "Circle", "Circle" } }, 0u);
+        conker.add_option_change_callback("crosshair_style",
+            [](recomp::config::ConfigValueVariant cur, recomp::config::ConfigValueVariant, recomp::config::OptionChangeContext) {
+                crosshair_style = std::get<uint32_t>(cur);
+            });
+        conker.add_enum_option("crosshair_color", "Crosshair Color", "The Aiming Crosshair's colour.",
+            { { 0u, "Red", "Red" }, { 1u, "Green", "Green" }, { 2u, "Yellow", "Yellow" }, { 3u, "White", "White" } }, 0u);
+        conker.add_option_change_callback("crosshair_color",
+            [](recomp::config::ConfigValueVariant cur, recomp::config::ConfigValueVariant, recomp::config::OptionChangeContext) {
+                crosshair_color = std::get<uint32_t>(cur);
             });
         auto add_bool = [&conker](const char* id, const char* name, const char* about, bool fallback, std::atomic<bool>* target) {
             conker.add_bool_option(id, name, about, fallback);
@@ -365,7 +425,7 @@ namespace {
             "<br /><recomp-color primary>Right stick / mouse</recomp-color>: turn around the scene."
             "<br /><recomp-color primary>Left stick</recomp-color>: move (hold <recomp-color primary>L</recomp-color>: up and down)."
             "<br /><recomp-color primary>Z / R / scroll wheel</recomp-color>: closer and further."
-            "<br /><recomp-color primary>D-pad</recomp-color>: the panel. Show or hide Conker, pick his pose (his idle animations), "
+            "<br /><recomp-color primary>D-pad</recomp-color>: the panel. Show or hide Conker, pick his pose (his idle animations) and his face, "
             "give him a hat or something to hold (from the game's own), play or pause the pose and step a frame at a time, and "
             "set the lens, tilt, filter and vignette."
             "<br /><recomp-color primary>A</recomp-color>: save a picture (in the Photos folder, next to your settings)."
@@ -380,7 +440,8 @@ namespace {
         conker.add_enum_option("launcher_poster", "Launcher Poster", launcher_poster_about(0),
             { { 0u, "Current", "Current" }, { 1u, "Old", "Old" }, { 2u, "King", "King" }, { 3u, "Chainsaw", "Chainsaw" },
               { 4u, "DollarEyes", "Dollar Eyes" }, { 5u, "PantherKing", "Panther King" }, { 6u, "ThreeScenes", "Three Scenes" },
-              { 7u, "Gregg", "Gregg" }, { 8u, "Berri", "Berri" }, { 9u, "Random", "Random" } },
+              { 7u, "Gregg", "Gregg" }, { 8u, "Berri", "Berri" }, { 9u, "Christmas", "Christmas" },
+              { 10u, "Random", "Random" } },
             0u);
         conker.add_option_change_callback("launcher_poster",
             [](recomp::config::ConfigValueVariant cur, recomp::config::ConfigValueVariant, recomp::config::OptionChangeContext) {
@@ -627,6 +688,14 @@ bool conker::free_camera_enabled() {
 
 bool conker::free_camera_mouse() {
     return free_camera_mode == (uint32_t)FreeCamera::StickAndMouse;
+}
+
+conker::crosshair::Style conker::crosshair::style() {
+    return (Style)crosshair_style.load();
+}
+
+conker::crosshair::Color conker::crosshair::color() {
+    return (Color)crosshair_color.load();
 }
 
 bool conker::crosshair::enabled() {

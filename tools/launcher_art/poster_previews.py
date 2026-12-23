@@ -1,12 +1,14 @@
 # Small pictures of the launcher posters for the Launcher Poster setting's description:
 # host/assets/menu/poster_preview_<n>.png, n = the setting's order (frontend.cpp poster_folders); and each
 # poster's base.png, a blurred dark copy shown under it from the launcher's first frame.
-#   .venv/bin/python tools/launcher_art/poster_previews.py
+#   .venv/bin/python tools/launcher_art/poster_previews.py [folder, only that one]
+import os, sys
 from PIL import Image, ImageFilter, ImageEnhance
-A = '/home/dah/ConkerRecomp/host/assets/'
+A = os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', '..', 'host', 'assets', '')
 folders = ['poster', 'poster_old', 'poster_king', 'poster_chainsaw', 'poster_dollar', 'poster_panther', 'poster_three',
-           'poster_gregg', 'poster_berri']
+           'poster_gregg', 'poster_berri', 'poster_christmas']
 for n, folder in enumerate(folders):
+    if len(sys.argv) > 1 and folder != sys.argv[1]: continue
     lines = open(A + folder + '/layout.txt').read().split('\n')
     pw, ph = map(int, lines[0].split())
     c = Image.new('RGBA', (pw, ph), (0, 0, 0, 255))

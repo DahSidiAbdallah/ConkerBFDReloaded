@@ -11,7 +11,8 @@
 //
 // The panel (D-pad Up and Down pick a line, Left and Right change it): Conker shown or hidden, his pose (as he
 // was, or one of his idle animations), the pose playing or paused, a frame back or on, the lens (the field of
-// view), the camera's tilt, a filter and a vignette. Its hints show the player's own buttons or keys.
+// view), the camera's tilt, a filter, a vignette, a grid of thirds to line the picture up with, the camera turned
+// back to Conker, and everything set back. Its hints show the player's own buttons or keys.
 //
 // Freezing: each frame the game's main loop (func_1501878C) runs its update (func_15019130: Conker,
 // the objects, the camera, the level's animated textures) and then draws the frame from what that left.
@@ -49,6 +50,7 @@
 #include <cstring>
 #include <ctime>
 #include <filesystem>
+#include <fstream>
 #include <mutex>
 #include <string>
 #include <thread>
@@ -56,6 +58,7 @@
 
 #include <SDL.h>
 
+#include "game_font.hpp"
 #include "recomp.h"
 #include "librecomp/game.hpp"
 #include "recompinput/input_state.h"
@@ -63,6 +66,7 @@
 #include "recompui/recompui.h"
 #include "elements/ui_label.h"
 #include "elements/ui_conker_look.h"
+#include "elements/ui_image.h"
 #include "recompinput/profiles.h"
 #include "recompinput/recompinput.h"
 #include "conker.hpp"
@@ -82,6 +86,7 @@ extern "C" void func_1510B690(uint8_t* rdram, recomp_context* ctx); // the game:
 extern "C" void func_1505E650(uint8_t* rdram, recomp_context* ctx); // the game: an object's animation (obj, anim, speed, blend, 0, 0, 0)
 extern "C" void func_15083568(uint8_t* rdram, recomp_context* ctx); // the game: mounts an attachment (D_80086CC4 entry) on an object
 extern "C" void func_150836CC(uint8_t* rdram, recomp_context* ctx); // the game: takes an attachment off (obj, id, 1)
+extern "C" void func_15030468(uint8_t* rdram, recomp_context* ctx);
 extern "C" void func_1502BD84(uint8_t* rdram, recomp_context* ctx); // the game: an object's body from its animation (obj, index)
 extern "C" void func_1510B128(uint8_t* rdram, recomp_context* ctx); // the game: a camera's field of view and projection
 extern "C" volatile int rt64_conker_no_interpolation; // RT64 (rt64_workload_queue.cpp, patches/rt64_photo.patch)
@@ -147,22 +152,32 @@ namespace {
     const char* const filter_names[] = { "None", "Black & White", "Sepia", "Warm", "Cold", "Vivid", "Faded", "Noir" };
     constexpr int filter_count = (int)(sizeof(filter_names) / sizeof(filter_names[0]));
 
-    enum Row { RowConker, RowPose, RowHat, RowHolding, RowMotion, RowFrame, RowLens, RowTilt, RowFilter, RowVignette, RowCount };
-    const char* const row_names[RowCount] = { "Conker", "Pose", "Hat", "Holding", "Motion", "Frame", "Lens", "Tilt", "Filter",
-        "Vignette" };
+    enum Row { RowConker, RowPose, RowFace, RowHat, RowHolding, RowMotion, RowFrame, RowLens, RowTilt, RowFilter, RowVignette, RowGrid, RowCentre,
+        RowReset, RowCount };
+    const char* const row_names[RowCount] = { "Conker", "Pose", "Face", "Hat", "Holding", "Motion", "Frame", "Lens", "Tilt", "Filter",
+        "Vignette", "Grid", "Look At", "Start Over" };
 
     // Hats and things to hold: the game's own attachments (entries of its table D_80086CC4, 1-based), the ones that
     // sit right on Conker. func_15083568 mounts one (and loads its model), func_150836CC takes it off.
-    struct Wearable { int id; const char* name; };
+    struct Wearable { int id; const char* name; bool santa = false; };
     constexpr Wearable hats[] = { { 0, "None" }, { 35, "Army Helmet" }, { 23, "Gas Mask" }, { 60, "Bat Cap" },
-        { 119, "Green Mohawk" }, { 120, "Red Mohawk" }, { 124, "Wolf Hat" } };
+        { 119, "Green Mohawk" }, { 120, "Red Mohawk" }, { 124, "Wolf Hat" }, { 35, "Santa Hat", true } };
     constexpr Wearable holdings[] = { { 0, "Nothing" }, { 22, "Shotgun" }, { 130, "Rifle" }, { 89, "Bazooka" }, { 1, "Club" } };
+    // His face: the grin he makes at a wad of cash. The game morphs his mouth (+0x134, over +0x135 frames), puts the
+    // teeth in front of it (attachment 6) and picks his eye pictures itself: +0x6C/+0x6D the eyes (10 + the picture;
+    // below 10 he blinks), +0x68/+0x69 the pupils.
+    struct Face { const char* name; bool dollars; };
+    constexpr Face faces[] = { { "Normal", false }, { "Cash Grin", true }, { "Big Grin", false } };
+    constexpr int face_count = (int)(sizeof(faces) / sizeof(faces[0]));
+    constexpr int teeth = 6, grin_mouth = 10, open_eyes = 35, dollar_pupils = 37, morph_frames = 5;
+    constexpr int helmet_model = 0x85; // the army helmet's model, as an attachment keeps it
     constexpr int hat_count = (int)(sizeof(hats) / sizeof(hats[0]));
     constexpr int holding_count = (int)(sizeof(holdings) / sizeof(holdings[0]));
 
     std::atomic<int64_t> key_toggle_at{ 0 }; // when P was pressed (main thread; steady clock ticks, 0 none)
     std::atomic<int> wheel_notches{ 0 };
     std::atomic<bool> active_flag{ false };
+    std::atomic<int64_t> flash_at{ 0 };          // steady clock ticks: when a picture was taken (the flash)
     std::atomic<int64_t> saved_shown_until{ 0 }; // steady clock ticks: "Picture saved" shows until then
     std::atomic<bool> ui_ready{ false };
     std::atomic<int> lens_now{ 0 };   // degrees, 0 the game's (read by field_of_view.cpp)
@@ -171,9 +186,13 @@ namespace {
     // What the panel shows (the game thread writes it, the main thread draws it).
     struct Panel {
         bool shown = true;
+        bool grid = false;
         int selected = 0;
+        int stick = 0; // the joystick by the line: -1 left, 1 right
         std::string values[RowCount];
     };
+    std::vector<uint8_t> traced_font, traced_marker; // the game's letters, for the UI to load (panel_mutex)
+    const std::string bubble_font = "Conker Bubble", marker_font = "Conker Marker";
     std::mutex panel_mutex;
     Panel panel;
 
@@ -189,6 +208,10 @@ namespace {
     bool have_view = false;
     int world_steps = 0; // frames the world runs for while open (a hat or item put on)
     int hat = 0, holding = 0; // indices into hats / holdings
+    int face = 0;             // index into faces
+    int face_steps = 0;       // frames his face still moves for
+    uint8_t original_face[6] = {}; // the bytes at face_fields before
+    constexpr int face_fields[6] = { 0x134, 0x135, 0x6C, 0x6D, 0x68, 0x69 };
     float last_eye[3] = {}, last_look[3] = {};
     float focus[3] = {};
     float yaw = 0.0f, pitch = 0.0f, distance = 300.0f;
@@ -207,6 +230,10 @@ namespace {
     int tilt = 0;            // degrees
     int filter = 0;
     bool vignette = false;
+    bool grid = false;       // lines at the thirds, on the screen only
+    bool on_conker = false;  // the camera was centred on him and hasn't been moved off since
+    // The camera's speeds, eased, so it starts and stops gently: turning, tilting, across, along, up, closer.
+    float glide[6] = {};
     // Holding Left or Right repeats.
     int held_direction = 0;
     std::chrono::steady_clock::time_point held_since, held_next;
@@ -381,8 +408,14 @@ namespace {
             char stamp[64];
             std::strftime(stamp, sizeof(stamp), "Conker_%Y-%m-%d_%H-%M-%S", &local);
             std::filesystem::path file = folder / (std::string(stamp) + ".png");
-            for (int n = 2; std::filesystem::exists(file, ec); n++) {
-                file = folder / (std::string(stamp) + "_" + std::to_string(n) + ".png");
+            {
+                // The name is taken at once (an empty file), so two pictures in the same second don't get the same one.
+                static std::mutex naming;
+                std::lock_guard lock(naming);
+                for (int n = 2; std::filesystem::exists(file, ec); n++) {
+                    file = folder / (std::string(stamp) + "_" + std::to_string(n) + ".png");
+                }
+                std::ofstream(file, std::ios::binary);
             }
             const bool ok = stbi_write_png(file.string().c_str(), (int)width, (int)height, 4, pixels.data(), (int)width * 4) != 0;
             std::printf("[photo] %s %ux%u: %s\n", ok ? "saved" : "could not save", width, height, file.string().c_str());
@@ -475,6 +508,9 @@ namespace {
                 func_1502BD84(rdram, ctx);
             }
         }
+        // Then what's attached to a body (hats, what he holds) follows its bones, as after the game's own pass.
+        *ctx = saved;
+        func_15030468(rdram, ctx);
         *ctx = saved;
     }
 
@@ -553,10 +589,46 @@ namespace {
         if (is_open) world_steps = 2;
     }
 
+    void keep_face(uint8_t* rdram) {
+        const gpr object = conker_object();
+        MEM_B(0x134, object) = grin_mouth;
+        MEM_B(0x135, object) = morph_frames;
+        for (int i = 0; i < 2; i++) {
+            MEM_B(0x6C + i, object) = open_eyes;
+            MEM_B(0x68 + i, object) = faces[face].dollars ? dollar_pupils : original_face[4 + i];
+        }
+    }
+
+    void set_face(uint8_t* rdram, recomp_context* ctx, int which) {
+        if (which == face) return;
+        const gpr object = conker_object();
+        if (face == 0) {
+            for (int i = 0; i < 6; i++) original_face[i] = MEM_BU(face_fields[i], object);
+            wear(rdram, ctx, true, teeth);
+        }
+        face = which;
+        if (face == 0) {
+            wear(rdram, ctx, false, teeth);
+            for (int i = 0; i < 6; i++) MEM_B(face_fields[i], object) = original_face[i];
+        }
+        else {
+            keep_face(rdram);
+        }
+        face_steps = morph_frames * 2;
+    }
+
     void open(uint8_t* rdram) {
         const int32_t room = MEM_W(0, (gpr)(int32_t)current_room);
         if (!have_view || MEM_BU(0, (gpr)(int32_t)pause_flag) != 0 || room == 0x1D || room == 0x21 || room == 0x25) {
             return;
+        }
+        static bool traced = false;
+        if (!traced) {
+            traced = true;
+            std::vector<uint8_t> font = conker::trace_game_font(rdram), marker = conker::trace_game_font(rdram, true);
+            std::lock_guard lock(panel_mutex);
+            traced_font = std::move(font);
+            traced_marker = std::move(marker);
         }
         float d[3];
         for (int i = 0; i < 3; i++) {
@@ -590,8 +662,14 @@ namespace {
         tilt = 0;
         filter = 0;
         vignette = false;
+        grid = false;
+        on_conker = false;
+        std::fill(std::begin(glide), std::end(glide), 0.0f);
+        flash_at = 0;
         hat = 0;
         holding = 0;
+        face = 0;
+        face_steps = 0;
         world_steps = 0;
         posed = false;
         held_direction = 0;
@@ -605,6 +683,7 @@ namespace {
         wear(rdram, ctx, false, hats[hat].id);
         wear(rdram, ctx, false, holdings[holding].id);
         hat = holding = 0;
+        set_face(rdram, ctx, 0);
         set_conker_shown(rdram, ctx, true);
         put_pose_back(rdram, ctx);
         lens = 0;
@@ -637,27 +716,63 @@ namespace {
         if (conker::camera_tilt_inverted()) ty = -ty;
         float mx = 0.0f, my = 0.0f;
         recompinput::get_mouse_deltas(&mx, &my);
-        yaw += tx * turn_degrees_per_second * degrees_to_radians * dt + mx * mouse_degrees_per_pixel * degrees_to_radians;
-        pitch += ty * turn_degrees_per_second * degrees_to_radians * dt + my * mouse_degrees_per_pixel * degrees_to_radians;
+        // The sticks and buttons glide (all but stopped a fifth of a second after they're let go); the mouse is exact.
+        const float follow = 1.0f - std::exp(-dt * 14.0f);
+        auto ease = [&](int which, float target) {
+            glide[which] += (target - glide[which]) * follow;
+            if (target == 0.0f && std::abs(glide[which]) < 0.002f) glide[which] = 0.0f;
+            return glide[which];
+        };
+        // Small pushes turn slowly, to frame a picture; and closer in (a narrow lens), slower.
+        const float lens_scale = lens == 0 ? 1.0f : std::clamp((float)lens / (float)lens_start, 0.35f, 1.2f);
+        const float turn = turn_degrees_per_second * lens_scale * degrees_to_radians * dt;
+        const float per_pixel = mouse_degrees_per_pixel * lens_scale * degrees_to_radians;
+        yaw += ease(0, tx * (0.4f + 0.6f * std::abs(tx))) * turn + mx * per_pixel;
+        pitch += ease(1, ty * (0.4f + 0.6f * std::abs(ty))) * turn + my * per_pixel;
         pitch = std::clamp(pitch, -max_pitch, max_pitch);
 
         // Closer and further.
         float scale = 1.0f;
-        if (buttons_now & button_z) scale /= std::pow(zoom_per_second, dt);
-        if (buttons_now & button_r) scale *= std::pow(zoom_per_second, dt);
+        const float further = ease(5, ((buttons_now & button_r) ? 1.0f : 0.0f) - ((buttons_now & button_z) ? 1.0f : 0.0f));
+        scale *= std::pow(zoom_per_second, dt * further);
         scale *= std::pow(zoom_step, (float)-wheel_notches.exchange(0));
         distance = std::clamp(distance * scale, nearest, farthest);
 
         // Moving the point it circles: the left stick across the ground (as the camera faces), or up and down with L held.
         const float speed = 150.0f + distance * 0.8f;
-        if (buttons_now & button_l) {
-            focus[1] += stick_y * speed * dt;
-            return;
-        }
+        const bool lifting = (buttons_now & button_l) != 0;
+        const float across = ease(2, lifting ? 0.0f : stick_x), along = ease(3, lifting ? 0.0f : stick_y);
+        const float up = ease(4, lifting ? stick_y : 0.0f);
+        if (across != 0.0f || along != 0.0f || up != 0.0f) on_conker = false;
+        focus[1] += up * speed * dt;
         const float forward_x = -std::sin(yaw), forward_z = -std::cos(yaw);
         const float right_x = -forward_z, right_z = forward_x;
-        focus[0] += (forward_x * stick_y + right_x * stick_x) * speed * dt;
-        focus[2] += (forward_z * stick_y + right_z * stick_x) * speed * dt;
+        focus[0] += (forward_x * along + right_x * across) * speed * dt;
+        focus[2] += (forward_z * along + right_z * across) * speed * dt;
+    }
+
+    // The camera turned to Conker, from where it stands round him.
+    void centre_on_conker(uint8_t* rdram) {
+        for (int i = 0; i < 3; i++) focus[i] = read_float(rdram, (gpr)(int32_t)player_object, 0x14 + i * 4);
+        focus[1] += 40.0f;
+        distance = std::min(distance, 400.0f);
+        std::fill(std::begin(glide), std::end(glide), 0.0f);
+        on_conker = true;
+    }
+
+    // Everything on the panel as it was when Photo Mode opened; the camera stays.
+    void start_over(uint8_t* rdram, recomp_context* ctx) {
+        wear(rdram, ctx, false, hats[hat].id);
+        wear(rdram, ctx, false, holdings[holding].id);
+        hat = holding = 0;
+        set_face(rdram, ctx, 0);
+        set_conker_shown(rdram, ctx, true);
+        put_pose_back(rdram, ctx);
+        pose_conker(rdram, ctx);
+        pose = 0;
+        playing = false;
+        lens = tilt = filter = 0;
+        vignette = grid = false;
     }
 
     // Left (-1) or Right (+1) on the D-pad this frame: a press, then repeats while held.
@@ -719,6 +834,10 @@ namespace {
         case RowTilt: tilt = std::clamp(tilt + step * tilt_step, -tilt_limit, tilt_limit); break;
         case RowFilter: filter = (filter + step + filter_count) % filter_count; break;
         case RowVignette: vignette = !vignette; break;
+        case RowGrid: grid = !grid; break;
+        case RowCentre: centre_on_conker(rdram); break;
+        case RowReset: start_over(rdram, ctx); break;
+        case RowFace: set_face(rdram, ctx, (face + step + face_count) % face_count); break;
         case RowHat:
             wear(rdram, ctx, false, hats[hat].id);
             hat = (hat + step + hat_count) % hat_count;
@@ -762,6 +881,7 @@ namespace {
         Panel next;
         next.shown = panel_shown;
         next.selected = selected;
+        next.stick = ((buttons_now & dpad_right) ? 1 : 0) - ((buttons_now & dpad_left) ? 1 : 0);
         next.values[RowConker] = conker_shown ? "Shown" : "Hidden";
         if (pose == 0) {
             next.values[RowPose] = "As he was";
@@ -782,6 +902,11 @@ namespace {
         next.values[RowTilt] = text;
         next.values[RowFilter] = filter_names[filter];
         next.values[RowVignette] = vignette ? "On" : "Off";
+        next.values[RowGrid] = grid ? "On" : "Off";
+        next.values[RowCentre] = on_conker ? "Conker" : "Free";
+        next.values[RowReset] = "Reset All";
+        next.grid = grid;
+        next.values[RowFace] = faces[face].name;
         next.values[RowHat] = hats[hat].name;
         next.values[RowHolding] = holdings[holding].name;
         std::lock_guard lock(panel_mutex);
@@ -871,7 +996,37 @@ static void test_attach_sweep(uint8_t* rdram, recomp_context* ctx) {
     if (on && t >= 1.6) { attach_call(rdram, ctx, false, ids[k]); on = false; k++; }
 }
 
+extern "C" volatile int rt64_conker_ambient_occlusion, rt64_conker_shadows, rt64_conker_glow, rt64_conker_reflections,
+    rt64_conker_depth_of_field, rt64_conker_motion_blur;
+
+// Testing: CONKER_TEST_EFFECTS="seconds:which ..." turns the graphics effects on and off then (1 ambient occlusion,
+// 2 shadows, 4 glow, 8 reflections, 16 depth of field,
+// 32 motion blur, added up), to compare them on one still picture.
+static void test_effects() {
+    static const std::vector<std::pair<double, int>> times = [] {
+        std::vector<std::pair<double, int>> list;
+        const char* text = std::getenv("CONKER_TEST_EFFECTS");
+        double at; int which, used;
+        while (text != nullptr && std::sscanf(text, "%lf:%d %n", &at, &which, &used) == 2) {
+            list.push_back({ at, which });
+            text += used;
+        }
+        return list;
+    }();
+    static size_t next = 0;
+    if (next < times.size() && conker::testing::game_seconds() >= times[next].first) {
+        const int which = times[next++].second;
+        rt64_conker_ambient_occlusion = (which & 1) != 0;
+        rt64_conker_shadows = (which & 2) != 0;
+        rt64_conker_glow = (which & 4) != 0;
+        rt64_conker_reflections = (which & 8) != 0;
+        rt64_conker_depth_of_field = (which & 16) != 0;
+        rt64_conker_motion_blur = (which & 32) != 0;
+    }
+}
+
 extern "C" int conker_photo_frame(uint8_t* rdram, recomp_context* ctx) {
+    test_effects();
     test_attach(rdram, ctx);
     test_attach_sweep(rdram, ctx);
     const double t = conker::testing::game_seconds();
@@ -901,14 +1056,15 @@ extern "C" int conker_photo_frame(uint8_t* rdram, recomp_context* ctx) {
                 pose = test_pose;
                 apply_pose(rdram, ctx);
             }
-            // Testing: CONKER_TEST_PHOTO_WEAR="hat,holding" (indices into hats / holdings) on opening.
+            // Testing: CONKER_TEST_PHOTO_WEAR="hat,holding,face" (indices into hats / holdings / faces) on opening.
             if (const char* w = std::getenv("CONKER_TEST_PHOTO_WEAR"); w && is_open) {
-                int h = 0, g = 0;
-                std::sscanf(w, "%d,%d", &h, &g);
+                int h = 0, g = 0, f = 0;
+                std::sscanf(w, "%d,%d,%d", &h, &g, &f);
                 hat = std::clamp(h, 0, hat_count - 1);
                 holding = std::clamp(g, 0, holding_count - 1);
                 wear(rdram, ctx, true, hats[hat].id);
                 wear(rdram, ctx, true, holdings[holding].id);
+                set_face(rdram, ctx, std::clamp(f, 0, face_count - 1));
             }
         }
     }
@@ -918,12 +1074,18 @@ extern "C" int conker_photo_frame(uint8_t* rdram, recomp_context* ctx) {
     if (pressed(button_a) || (next_shot < test_shots.size() && t >= test_shots[next_shot])) {
         if (next_shot < test_shots.size() && t >= test_shots[next_shot]) next_shot++;
         rt64_conker_capture_request = 1;
+        flash_at = std::chrono::steady_clock::now().time_since_epoch().count();
         std::printf("[photo] picture asked for\n");
     }
     const auto now = std::chrono::steady_clock::now();
     const float dt = std::min(std::chrono::duration<float>(now - last_update).count(), 0.1f);
     last_update = now;
     use_panel(rdram, ctx);
+    if (face != 0) keep_face(rdram);
+    if (face_steps > 0) {
+        face_steps--;
+        pose_conker(rdram, ctx);
+    }
     move_camera(dt);
     play_pose(rdram, ctx, dt);
     lens_now = lens;
@@ -974,11 +1136,19 @@ extern "C" int conker_photo_frame(uint8_t* rdram, recomp_context* ctx) {
 // From conker_mouse_camera_view (free_camera.cpp): func_1512C490 about to build a camera's view from its copies of
 // the eye ($sp+0xEC) and the look-at point ($sp+0xE0). The game's are kept (where Photo Mode starts from); while
 // it's open, ours replace them. True when ours were put in.
+extern "C" volatile int rt64_conker_steel_room, rt64_conker_lava_room;
+extern "C" volatile float rt64_conker_focus; // RT64's effects: how far what the camera looks at is
+
 bool conker::photo::view(uint8_t* rdram, recomp_context* ctx) {
     const gpr camera = ctx->r16;
     if ((uint32_t)camera != (uint32_t)MEM_W(0, (gpr)(int32_t)current_camera)) {
         return false;
     }
+    // The steel tunnels and tanks: their walls and floors get a sheen with Reflections.
+    const int32_t where = MEM_W(0, (gpr)(int32_t)current_room);
+    rt64_conker_steel_room = where == 0x12 || where == 0x17 || where == 0x28;
+    // Lava, which lights what's near it with Light Glow.
+    rt64_conker_lava_room = where == 0x14;
     const gpr eye = ctx->r29 + 0xEC, look = ctx->r29 + 0xE0;
     if (!is_open) {
         for (int i = 0; i < 3; i++) {
@@ -986,8 +1156,10 @@ bool conker::photo::view(uint8_t* rdram, recomp_context* ctx) {
             last_look[i] = read_float(rdram, look, i * 4);
         }
         have_view = true;
+        rt64_conker_focus = std::hypot(last_look[0] - last_eye[0], last_look[1] - last_eye[1], last_look[2] - last_eye[2]);
         return false;
     }
+    rt64_conker_focus = distance;
     float ours[3];
     eye_position(ours);
     for (int i = 0; i < 3; i++) {
@@ -1029,9 +1201,40 @@ extern "C" int conker_photo_hide_object(uint8_t* rdram, recomp_context* ctx) {
     return true;
 }
 
-// The panel and the hints, drawn over the game by recompui (so never in the pictures), in the settings' style:
-// gold names, pill-shaped values, and the player's own buttons or keys (the controller's or the keyboard's,
-// following Button Prompts) in the hints.
+// Hook: the start of an attachment's drawing (func_150311C4, $a0 the display list, $a1 the attachment). The Santa hat
+// is the army helmet with its model swapped for ours (santa_hat.cpp): the helmet is drawn here as usual, then the
+// list's call of its model (kept at +0x24) made one of our model. What Conker wears and holds is hidden when he is.
+extern "C" void func_150311C4(uint8_t* rdram, recomp_context* ctx);
+extern "C" int conker_photo_draw_attachment(uint8_t* rdram, recomp_context* ctx) {
+    static bool inside = false;
+    const gpr attachment = ctx->r5;
+    if (inside || !is_open || MEM_BU(0, attachment) != MEM_BU(0x3B, conker_object())) {
+        return false;
+    }
+    if (!conker_shown) {
+        ctx->r2 = ctx->r4; // hidden along with him
+        return true;
+    }
+    if (!hats[hat].santa || MEM_BU(1, attachment) != helmet_model) {
+        return false;
+    }
+    gpr at = ctx->r4;
+    const int32_t model = MEM_W(0, (gpr)MEM_W(0x24, attachment));
+    inside = true;
+    func_150311C4(rdram, ctx);
+    inside = false;
+    for (; (uint32_t)at < (uint32_t)ctx->r2; at += 8) {
+        if ((uint32_t)MEM_W(0, at) == 0xDE000000u && MEM_W(4, at) == model) {
+            MEM_W(4, at) = (int32_t)conker::santa_hat(rdram);
+        }
+    }
+    return true;
+}
+
+// The panel, the hints, the grid and the flash, drawn over the game by recompui (so never in the pictures), in the game's
+// pause screen's style: PAUSED's metal letters, its steel rings with green marker letters, the line you're on lit and glowing with its
+// joystick by it. White words and gold buttons on near black, to be readable over any scene. The hints show the player's own buttons or
+// keys (the controller's or the keyboard's, following Button Prompts).
 namespace {
     namespace look = recompui::conker_look;
 
@@ -1040,19 +1243,57 @@ namespace {
     recompui::Element* ui_panel = nullptr;
     recompui::Label* ui_names[RowCount] = {};
     recompui::Label* ui_values[RowCount] = {};
+    recompui::Element* ui_side = nullptr; // the title
+    constexpr float panel_width = 430.0f;
     recompui::Element* ui_hints = nullptr;
     recompui::Element* ui_saved_box = nullptr;
     std::string ui_shown_values[RowCount];
     int ui_shown_selected = -1;
     std::string ui_shown_hints;
-    bool ui_panel_visible = true, ui_saved_visible = false;
+    bool ui_panel_visible = true, ui_saved_visible = false, ui_grid_visible = false;
+    recompui::Element* ui_grid = nullptr;
+    recompui::Element* ui_flash = nullptr;
+    float ui_flash_drawn = 0.0f;
+
+    recompui::Image* ui_sticks[RowCount] = {};
+    int ui_shown_stick = 0;
+
+    // The letters of the game's speech bubbles and pause menu, once they're traced (game_font.cpp).
+    bool bubble_letters = false;
+
+    // The pause screen's colours, on near black so they read over any scene.
+    constexpr recompui::Color words{ 0xFF, 0xFF, 0xFF, 0xFF };
+    constexpr recompui::Color buttons{ 0xFF, 0xD8, 0x4A, 0xFF };      // the gold of its numbers
+    constexpr recompui::Color lit{ 0x8C, 0xFF, 0x3C, 0xFF };          // CONT..
+    constexpr recompui::Color unlit{ 0xD6, 0xEE, 0xCC, 0xFF };        // QUIT, much lighter than the game's to be readable
+    constexpr recompui::Color backing{ 0x08, 0x09, 0x0C, 0xEE };
+    constexpr recompui::Color metal{ 0x8A, 0x90, 0x98, 0xFF };
+
+    void letters(recompui::Label* label, float size) {
+        look::letters(label, size);
+        if (bubble_letters) {
+            label->set_font_family(bubble_font);
+            label->set_font_weight(400);
+        }
+    }
+
+    // One of the pause menu's rings, with the marker's letters in it.
+    void pill(recompui::Label* label, float size) {
+        look::pill(label, size);
+        if (bubble_letters) {
+            label->set_font_family(marker_font);
+            label->set_font_weight(400);
+            label->set_padding_top(size * 0.36f);
+            label->set_padding_bottom(size * 0.47f);
+        }
+    }
 
     recompui::Element* dark_box(recompui::Element* parent) {
         recompui::Element* box = ui_context.create_element<recompui::Element>(parent);
-        box->set_background_color(recompui::Color{ 0x14, 0x0E, 0x0A, 0xD8 });
-        box->set_border_width(3.0f);
-        box->set_border_color(look::steel);
-        box->set_border_radius(18.0f);
+        box->set_background_color(backing);
+        box->set_border_width(4.0f);
+        box->set_border_color(metal);
+        box->set_border_radius(24.0f);
         return box;
     }
 
@@ -1114,15 +1355,15 @@ namespace {
             if (!part.empty()) {
                 recompui::Label* label = ui_context.create_element<recompui::Label>(parent, part, recompui::LabelStyle::Small);
                 if (word) {
-                    look::pill(label, 15.0f);
-                    label->set_color(look::brown_lit);
+                    letters(label, 19.0f);
                 }
                 else {
                     label->set_font_family("promptfont");
                     label->set_font_weight(400);
-                    label->set_font_size(26.0f);
-                    label->set_color(look::brown_lit);
+                    label->set_font_size(31.0f);
+                    label->set_margin_bottom(4.0f); // (its glyphs sit low)
                 }
+                label->set_color(buttons);
             }
             start = end;
         }
@@ -1141,22 +1382,31 @@ namespace {
                 item->set_display(recompui::Display::Flex);
                 item->set_flex_direction(recompui::FlexDirection::Row);
                 item->set_align_items(recompui::AlignItems::Center);
-                item->set_gap(6.0f);
-                add_press(item, hint.substr(0, tab));
+                item->set_gap(7.0f);
+                recompui::Element* ring = ui_context.create_element<recompui::Element>(item);
+                ring->set_display(recompui::Display::Flex);
+                ring->set_flex_direction(recompui::FlexDirection::Row);
+                ring->set_align_items(recompui::AlignItems::Center);
+                ring->set_justify_content(recompui::JustifyContent::Center);
+                ring->set_gap(3.0f);
+                ring->set_height(38.0f);
+                add_press(ring, hint.substr(0, tab));
                 recompui::Label* what = ui_context.create_element<recompui::Label>(item, hint.substr(tab + 1), recompui::LabelStyle::Small);
-                look::letters(what, 18.0f);
-                what->add_class("conker-name");
-                what->set_color(look::gold);
+                letters(what, 20.0f);
+                what->add_class("conker-photo-name");
+                what->set_white_space(recompui::WhiteSpace::Nowrap);
+                what->set_color(words);
             }
             start = end + 1;
         }
     }
 
     void show_selected(int row, bool selected) {
-        ui_names[row]->set_color(selected ? look::orange : look::gold);
-        ui_values[row]->set_background_color(selected ? look::fill : recompui::Color{ 0, 0, 0, 0 });
-        ui_values[row]->set_border_color(selected ? look::ring : look::steel);
-        ui_values[row]->set_color(selected ? look::chosen_text : look::brown);
+        ui_names[row]->set_color(selected ? lit : words);
+        look::pill_ring(ui_values[row], selected);
+        ui_values[row]->set_style_enabled(recompui::checked_state, selected);
+        ui_values[row]->set_color(selected ? lit : unlit);
+        ui_sticks[row]->set_display(selected ? recompui::Display::Block : recompui::Display::None);
     }
 
     void create_ui() {
@@ -1166,22 +1416,58 @@ namespace {
         ui_context.set_captures_mouse(false);
         recompui::Element* root = ui_context.get_root_element();
 
+        // The grid, behind the rest: a thin light line with a dark edge at each third.
+        ui_grid = ui_context.create_element<recompui::Element>(root);
+        ui_grid->set_position(recompui::Position::Absolute);
+        ui_grid->set_left(0.0f);
+        ui_grid->set_top(0.0f);
+        ui_grid->set_width(100.0f, recompui::Unit::Percent);
+        ui_grid->set_height(100.0f, recompui::Unit::Percent);
+        for (int i = 0; i < 4; i++) {
+            const bool upright = i < 2;
+            const float third = (i % 2 + 1) * 100.0f / 3.0f;
+            recompui::Element* line = ui_context.create_element<recompui::Element>(ui_grid);
+            line->set_position(recompui::Position::Absolute);
+            line->set_background_color(recompui::Color{ 0xFF, 0xFF, 0xFF, 0x70 });
+            if (upright) {
+                line->set_left(third, recompui::Unit::Percent);
+                line->set_top(0.0f);
+                line->set_width(2.0f);
+                line->set_height(100.0f, recompui::Unit::Percent);
+            }
+            else {
+                line->set_top(third, recompui::Unit::Percent);
+                line->set_left(0.0f);
+                line->set_height(2.0f);
+                line->set_width(100.0f, recompui::Unit::Percent);
+            }
+        }
+        ui_grid->set_display(recompui::Display::None);
+        ui_grid_visible = false;
+
+        // The title, in PAUSED's letters (tools/launcher_art/photo_title.py), standing free above the panel.
+        ui_side = ui_context.create_element<recompui::Element>(root);
+        ui_side->set_position(recompui::Position::Absolute);
+        ui_side->set_left(26.0f);
+        ui_side->set_top(20.0f);
+        recompui::Image* title = ui_context.create_element<recompui::Image>(ui_side, "?/conker/photo_mode");
+        title->set_position(recompui::Position::Absolute);
+        title->set_left(0.0f);
+        title->set_top(0.0f);
+        title->set_width(panel_width);
+        title->set_height(panel_width * 186.0f / 1317.0f);
         ui_panel = dark_box(root);
         ui_panel->set_position(recompui::Position::Absolute);
         ui_panel->set_left(24.0f);
-        ui_panel->set_top(24.0f);
+        ui_panel->set_top(92.0f);
+        ui_panel->set_width(panel_width);
         ui_panel->set_padding_left(22.0f);
         ui_panel->set_padding_right(22.0f);
-        ui_panel->set_padding_top(10.0f);
+        ui_panel->set_padding_top(18.0f);
         ui_panel->set_padding_bottom(16.0f);
         ui_panel->set_display(recompui::Display::Flex);
         ui_panel->set_flex_direction(recompui::FlexDirection::Column);
-        ui_panel->set_gap(10.0f);
-        recompui::Label* title = ui_context.create_element<recompui::Label>(ui_panel, "Photo Mode", recompui::LabelStyle::Normal);
-        look::letters(title, 36.0f);
-        title->add_class("conker-title");
-        title->set_color(look::purple);
-        title->set_margin_bottom(4.0f);
+        ui_panel->set_gap(4.0f);
         for (int i = 0; i < RowCount; i++) {
             recompui::Element* row = ui_context.create_element<recompui::Element>(ui_panel);
             row->set_display(recompui::Display::Flex);
@@ -1190,10 +1476,21 @@ namespace {
             row->set_justify_content(recompui::JustifyContent::SpaceBetween);
             row->set_gap(24.0f);
             ui_names[i] = ui_context.create_element<recompui::Label>(row, row_names[i], recompui::LabelStyle::Normal);
-            look::letters(ui_names[i], 22.0f);
-            ui_names[i]->add_class("conker-name");
-            ui_values[i] = ui_context.create_element<recompui::Label>(row, "", recompui::LabelStyle::Small);
-            look::pill(ui_values[i], 17.0f);
+            letters(ui_names[i], 25.0f);
+            ui_names[i]->add_class("conker-photo-name");
+            recompui::Element* right = ui_context.create_element<recompui::Element>(row);
+            right->set_display(recompui::Display::Flex);
+            right->set_flex_direction(recompui::FlexDirection::Row);
+            right->set_align_items(recompui::AlignItems::Center);
+            right->set_gap(8.0f);
+            // The pause menu's joystick by the line you're on: it leans the way you change it.
+            ui_sticks[i] = ui_context.create_element<recompui::Image>(right, "?/conker/stick_c");
+            ui_sticks[i]->set_width(38.0f);
+            ui_sticks[i]->set_height(36.0f);
+            ui_sticks[i]->set_margin_top(-4.0f);
+            ui_sticks[i]->set_margin_bottom(-4.0f);
+            ui_values[i] = ui_context.create_element<recompui::Label>(right, "", recompui::LabelStyle::Small);
+            pill(ui_values[i], 20.0f);
             show_selected(i, false);
         }
 
@@ -1208,11 +1505,11 @@ namespace {
         ui_hints = dark_box(bottom);
         ui_hints->set_display(recompui::Display::Flex);
         ui_hints->set_flex_direction(recompui::FlexDirection::Row);
-        ui_hints->set_flex_wrap(recompui::FlexWrap::Wrap);
+        ui_hints->set_flex_wrap(recompui::FlexWrap::NoWrap);
         ui_hints->set_justify_content(recompui::JustifyContent::Center);
         ui_hints->set_align_items(recompui::AlignItems::Center);
-        ui_hints->set_gap(22.0f);
-        ui_hints->set_max_width(92.0f, recompui::Unit::Percent);
+        ui_hints->set_gap(16.0f);
+        ui_hints->set_max_width(97.0f, recompui::Unit::Percent);
         ui_hints->set_padding_left(20.0f);
         ui_hints->set_padding_right(20.0f);
         ui_hints->set_padding_top(8.0f);
@@ -1227,13 +1524,25 @@ namespace {
         top->set_display(recompui::Display::Flex);
         top->set_justify_content(recompui::JustifyContent::Center);
         recompui::Label* saved = ui_context.create_element<recompui::Label>(top, "Picture saved in the Photos folder", recompui::LabelStyle::Normal);
-        look::pill(saved, 22.0f);
-        saved->set_background_color(look::fill);
-        saved->set_border_color(look::ring);
-        saved->set_color(look::chosen_text);
+        pill(saved, 22.0f);
+        look::pill_ring(saved, true);
+        saved->set_style_enabled(recompui::checked_state, true);
+        saved->set_color(lit);
         ui_saved_box = top;
         ui_saved_box->set_display(recompui::Display::None);
         ui_saved_visible = false;
+
+        // The flash as a picture is taken.
+        ui_flash = ui_context.create_element<recompui::Element>(root);
+        ui_flash->set_position(recompui::Position::Absolute);
+        ui_flash->set_left(0.0f);
+        ui_flash->set_top(0.0f);
+        ui_flash->set_width(100.0f, recompui::Unit::Percent);
+        ui_flash->set_height(100.0f, recompui::Unit::Percent);
+        ui_flash->set_background_color(recompui::Color{ 0xFF, 0xFF, 0xFF, 0xFF });
+        ui_flash->set_opacity(0.0f);
+        ui_flash->set_display(recompui::Display::None);
+        ui_flash_drawn = 0.0f;
 
         ui_context.close();
         ui_created = true;
@@ -1253,6 +1562,11 @@ void conker::photo::update_ui() {
         return;
     }
     if (!ui_created) {
+        {
+            std::lock_guard lock(panel_mutex);
+            bubble_letters = !traced_font.empty() && recompui::load_font_from_memory(bubble_font, std::move(traced_font)) &&
+                recompui::load_font_from_memory(marker_font, std::move(traced_marker));
+        }
         create_ui();
     }
     Panel now;
@@ -1274,14 +1588,39 @@ void conker::photo::update_ui() {
         show_selected(now.selected, true);
         ui_shown_selected = now.selected;
     }
+    if (now.stick != ui_shown_stick) {
+        for (recompui::Image* stick : ui_sticks) {
+            stick->set_src(now.stick < 0 ? "?/conker/stick_l" : now.stick > 0 ? "?/conker/stick_r" : "?/conker/stick_c");
+        }
+        ui_shown_stick = now.stick;
+    }
     if (hints != ui_shown_hints) {
         build_hints(hints);
         ui_shown_hints = hints;
     }
     if (now.shown != ui_panel_visible) {
         ui_panel->set_display(now.shown ? recompui::Display::Flex : recompui::Display::None);
+        ui_side->set_display(now.shown ? recompui::Display::Block : recompui::Display::None);
         ui_hints->set_display(now.shown ? recompui::Display::Flex : recompui::Display::None);
         ui_panel_visible = now.shown;
+    }
+    if (now.grid != ui_grid_visible) {
+        ui_grid->set_display(now.grid ? recompui::Display::Block : recompui::Display::None);
+        ui_grid_visible = now.grid;
+    }
+    // The flash: bright at once, gone in a third of a second (never full white).
+    float flash = 0.0f;
+    if (const int64_t at = flash_at; at != 0) {
+        const float since = std::chrono::duration<float>(std::chrono::steady_clock::now().time_since_epoch() -
+            std::chrono::steady_clock::duration(at)).count();
+        flash = since >= 0.0f && since < 0.35f ? 0.55f * (1.0f - since / 0.35f) : 0.0f;
+    }
+    if (flash != ui_flash_drawn) {
+        if ((flash > 0.0f) != (ui_flash_drawn > 0.0f)) {
+            ui_flash->set_display(flash > 0.0f ? recompui::Display::Block : recompui::Display::None);
+        }
+        ui_flash->set_opacity(flash);
+        ui_flash_drawn = flash;
     }
     if (saved != ui_saved_visible) {
         ui_saved_box->set_display(saved ? recompui::Display::Flex : recompui::Display::None);

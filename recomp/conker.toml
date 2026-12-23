@@ -461,6 +461,12 @@ func = "func_15186794"
 before_vram = 0x15186798
 text = "{ extern void conker_shadow_matrix_group_begin(uint8_t*, recomp_context*); conker_shadow_matrix_group_begin(rdram, ctx); }"
 
+# With the Shadows effect on, Conker's shadow is that one: without this he'd have two. ($s3 not 0: none is drawn.)
+[[patches.hook]]
+func = "func_15186794"
+before_vram = 0x151867D4
+text = "{ extern int conker_own_shadow_hidden(void); if (conker_own_shadow_hidden()) ctx->r19 = 1; }"
+
 [[patches.hook]]
 func = "func_15186794"
 before_vram = 0x151872A8
@@ -997,3 +1003,9 @@ text = "{ extern void conker_trace_attach(uint8_t*, recomp_context*, int); conke
 func = "func_150836CC"
 before_vram = 0x150836CC
 text = "{ extern void conker_trace_attach(uint8_t*, recomp_context*, int); conker_trace_attach(rdram, ctx, 2); }"
+
+# Photo Mode's Santa hat (host/src/photo_mode.cpp, santa_hat.cpp): drawn in place of the army helmet's model.
+[[patches.hook]]
+func = "func_150311C4"
+before_vram = 0x150311C4
+text = "{ extern int conker_photo_draw_attachment(uint8_t*, recomp_context*); if (conker_photo_draw_attachment(rdram, ctx)) return; }"

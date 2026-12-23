@@ -23,6 +23,8 @@ call :patch "%D%\rt64" "%P%\rt64_cbfd_016.patch" || exit /b 1
 rem Ours: Photo Mode turns off the in-between frames while the world is frozen.
 call :patch "%D%\rt64" "%P%\rt64_photo.patch" || exit /b 1
 call :patch "%D%\rt64" "%P%\rt64_split_screen.patch" || exit /b 1
+call :patch "%D%\rt64" "%P%\rt64_compat.patch" || exit /b 1
+call :patch "%D%\rt64" "%P%\rt64_effects.patch" || exit /b 1
 call :patch "%D%\RecompFrontend\recompui\lib\RmlUi" "%P%\rmlui.patch" || exit /b 1
 rem Ours: lets the game add RT64 settings the Graphics tab doesn't have.
 call :patch "%D%\RecompFrontend" "%P%\recompfrontend_conker.patch" || exit /b 1
@@ -31,6 +33,7 @@ call :patch "%D%\RecompFrontend" "%P%\recompfrontend.patch" || exit /b 1
 rem Ours: a texture folder the game makes itself (keyboard and mouse button prompts).
 call :patch "%D%\RecompFrontend" "%P%\recompfrontend_keyprompts.patch" || exit /b 1
 call :patch "%D%\RecompFrontend" "%P%\recompfrontend_filedialog.patch" || exit /b 1
+call :patch "%D%\RecompFrontend" "%P%\recompfrontend_fixes.patch" || exit /b 1
 rem Our fix: this PC's Windows SDK (10.0.19041) lacks D3D12_HEAP_TYPE_GPU_UPLOAD.
 powershell -NoProfile -Command "$f='%D%\rt64\src\contrib\plume\plume_d3d12.cpp'; $t=[IO.File]::ReadAllText($f); $n=$t.Replace('return D3D12_HEAP_TYPE_GPU_UPLOAD;','return D3D12_HEAP_TYPE(5); // D3D12_HEAP_TYPE_GPU_UPLOAD, missing from older Windows SDKs'); [IO.File]::WriteAllText($f,$n)"
 echo DEPS OK
