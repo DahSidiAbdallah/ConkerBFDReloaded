@@ -94,10 +94,13 @@ A crosshair in the middle of the screen when Conker aims a gun that shoots strai
 none for thrown things, which fly in an arc. Pick a dot, a cross or a circle, and its colour. The sniper scope keeps
 its own crosshair.
 
-#### Graphics Effects
+#### Graphics Effects (experimental)
 Soft **Shadows**, **Ambient Occlusion**, **Reflections** on water and metal, **Light Glow** from fire, lamps and lava,
 **Depth of Field** and **Motion Blur**. They're on in Modern, off in Classic, and each has its own switch on the
 Graphics tab. They're not used in split screen.
+
+They aren't in the original game and are still being improved: they can look wrong in some places, or slow down weaker
+graphics cards.
 
 #### Hold to Skip Cutscenes
 Hold L (on the keyboard, the key you've set for L) to skip any cutscene, even the first time and the ones the
