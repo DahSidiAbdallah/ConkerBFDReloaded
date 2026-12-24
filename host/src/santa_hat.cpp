@@ -17,6 +17,7 @@
 
 namespace {
     constexpr uint32_t memory_start = 0x80E00000;
+    uint32_t worn = 0;
     constexpr int texture_size = 32;
     constexpr float pi = 3.14159265f;
 
@@ -142,7 +143,6 @@ namespace {
             15u << 28 | 15u << 24 | 7u << 21 | 7u << 18 | 7u << 15 | 7u << 12 | 6u << 9 | 0u << 6 | 7u << 3 | 0u); // light, then as it is
         w.put(0xD7000002, 0xFFFFFFFF);
         w.put(0xDE000000, 0x08000000); // the game's own drawing mode for solid models, its pictures in plain colours
-        w.put(0xDA380003, 0x03000040); // the head
 
         // The cloth: up off the head, then over to one side and down behind.
         const std::vector<Ring> cone = { { { 0, 4, 0 }, 34 }, { { 0, 15, -1 }, 32.5f }, { { 1, 27, -3 }, 28 }, { { 4, 38, -6 }, 23 },
@@ -185,14 +185,18 @@ namespace {
             w.word(memory_start + (uint32_t)i * 8, w.list[i][0]);
             w.word(memory_start + (uint32_t)i * 8 + 4, w.list[i][1]);
         }
+        // For Photo Mode, which swaps it for the army helmet: on the helmet's own place on the head.
+        worn = w.room(16);
+        w.word(worn, 0xDA380003); w.word(worn + 4, 0x03000040);
+        w.word(worn + 8, 0xDE010000); w.word(worn + 12, memory_start);
     }
 }
 
-uint32_t conker::santa_hat(uint8_t* rdram) {
+uint32_t conker::santa_hat(uint8_t* rdram, bool as_helmet) {
     static bool built = false;
     if (!built) {
         build(rdram);
         built = true;
     }
-    return memory_start;
+    return as_helmet ? worn : memory_start;
 }
