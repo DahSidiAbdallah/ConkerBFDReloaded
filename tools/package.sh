@@ -15,6 +15,15 @@ B=$W/host/build
 LB=$(realpath -m "${1:-$R/build-linux}")
 v() { sed -n "s/^set(CONKER_VERSION_$1 \"\{0,1\}\([^\")]*\)\"\{0,1\})/\1/p" "$R/host/CMakeLists.txt"; }
 version="$(v MAJOR).$(v MINOR).$(v PATCH)$(v SUFFIX)"
+# Never pack an old Linux program: it must be built from this folder, at this version, and newer than the code.
+if [ -x "$LB/ConkerBFDReloaded" ]; then
+  grep -q "CMAKE_HOME_DIRECTORY:INTERNAL=$R/host$" "$LB/CMakeCache.txt" || { echo "STOPPED: $LB was not built from $R"; exit 1; }
+  grep -q "CONKER_VERSION_STRING \"$version\"" "$LB/generated/version.h" || { echo "STOPPED: the Linux program in $LB is not $version"; exit 1; }
+  [ -z "$(find "$R/host" "$R/recomp/out" -type f -newer "$LB/ConkerBFDReloaded" -print -quit)" ] || { echo "STOPPED: the Linux program in $LB is out of date (run tools/build_linux.sh)"; exit 1; }
+  # README.txt promises glibc 2.35: anything newer goes in host/src/linux_glibc_compat.c.
+  newest=$(objdump -T "$LB/ConkerBFDReloaded" | grep -oE "GLIBC_2\.[0-9]+" | sort -V | tail -1)
+  [ "$(printf '%s\n' "$newest" GLIBC_2.35 | sort -V | tail -1)" = GLIBC_2.35 ] || { echo "STOPPED: the Linux program needs $newest, newer than 2.35"; exit 1; }
+fi
 mkdir -p "$W/dist"
 T=$(mktemp -d); trap 'rm -rf "$T"' EXIT
 

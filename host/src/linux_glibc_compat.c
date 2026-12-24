@@ -15,6 +15,7 @@
 OLD(float, acosf, (float), "GLIBC_2.2.5")
 OLD(float, asinf, (float), "GLIBC_2.2.5")
 OLD(float, atan2f, (float, float), "GLIBC_2.2.5")
+OLD(double, fmod, (double, double), "GLIBC_2.2.5")
 OLD(float, fmodf, (float, float), "GLIBC_2.2.5")
 OLD(float, hypotf, (float, float), "GLIBC_2.2.5")
 OLD(double, hypot, (double, double), "GLIBC_2.2.5")
@@ -29,6 +30,7 @@ OLD(int, __isoc99_vsscanf, (const char *, const char *, va_list), "GLIBC_2.7")
 float __wrap_acosf(float x) { return old_acosf(x); }
 float __wrap_asinf(float x) { return old_asinf(x); }
 float __wrap_atan2f(float y, float x) { return old_atan2f(y, x); }
+double __wrap_fmod(double x, double y) { return old_fmod(x, y); }
 float __wrap_fmodf(float x, float y) { return old_fmodf(x, y); }
 float __wrap_hypotf(float x, float y) { return old_hypotf(x, y); }
 double __wrap_hypot(double x, double y) { return old_hypot(x, y); }
