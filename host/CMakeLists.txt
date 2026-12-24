@@ -177,7 +177,7 @@ else()
     # the newest glibc functions sent to older versions (src/linux_glibc_compat.c).
     target_sources(ConkerBFDReloaded PRIVATE src/linux_glibc_compat.c)
     target_link_options(ConkerBFDReloaded PRIVATE -static-libstdc++ -static-libgcc)
-    foreach(f acosf asinf atan2f fmodf hypotf hypot sqrtf remainderf arc4random __isoc23_strtol __isoc23_strtoll __isoc23_strtoul __isoc23_strtoull __isoc23_sscanf)
+    foreach(f acosf asinf atan2f fmod fmodf hypotf hypot sqrtf remainderf arc4random __isoc23_strtol __isoc23_strtoll __isoc23_strtoul __isoc23_strtoull __isoc23_sscanf)
         target_link_options(ConkerBFDReloaded PRIVATE "-Wl,--wrap=${f}")
     endforeach()
     # The shader compiler's libraries sit next to the program.
