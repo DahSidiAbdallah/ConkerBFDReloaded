@@ -21,6 +21,7 @@
 #include "conker.hpp"
 
 extern "C" volatile int rt64_conker_smooth_shading; // RT64 (rt64_rsp.cpp, patches/rt64_conker.patch)
+extern volatile int conker_reflections_on; // photo_mode.cpp: the setting; where they're drawn is up to the place
 extern "C" volatile int rt64_conker_ambient_occlusion, rt64_conker_shadows, rt64_conker_glow, rt64_conker_reflections,
     rt64_conker_depth_of_field, rt64_conker_motion_blur; // RT64 (rt64_conker_effects.cpp, patches/rt64_effects.patch)
 
@@ -134,7 +135,7 @@ namespace {
                 "<br /><br />The N64 game doesn't have this. Not used in split screen.", &rt64_conker_ambient_occlusion },
             { extra::reflections, "Reflections",
                 "Water and shiny metal reflect the world around them."
-                "<br /><br />The N64 game doesn't have this. Not used in split screen.", &rt64_conker_reflections },
+                "<br /><br />The N64 game doesn't have this. Not used in split screen.", &conker_reflections_on },
             { extra::glow, "Light Glow",
                 "Fire, lamps and other bright things glow, and light up what's near them in their own colour."
                 "<br /><br />The N64 game doesn't have this. Not used in split screen.", &rt64_conker_glow },
@@ -277,7 +278,8 @@ namespace {
     // do it (recompui greys it out itself then).
     void lock_preset_settings(Experience experience) {
         for (const PresetSetting& setting : preset_settings()) {
-            const bool locked = experience != Experience::Custom && preset_value(setting, experience).has_value();
+            const bool locked = (experience != Experience::Custom && preset_value(setting, experience).has_value()) ||
+                (setting.id == "skip_intro" && conker::christmas::keeps_opening());
             if (!locked && setting.id == gfx::msaa_option && !recompui::renderer::RT64SamplePositionsSupported()) {
                 continue;
             }
@@ -335,7 +337,7 @@ namespace {
             "<recomp-color primary>Three Scenes</recomp-color>: scenes from the game's opening. "
             "<recomp-color primary>Gregg</recomp-color> and <recomp-color primary>Berri</recomp-color>: two of the characters you meet. "
             "<recomp-color primary>Christmas</recomp-color>: Conker's idea of a merry one. It also takes Current's place by itself from "
-            "December 18 to January 6. "
+            "December 18 to January 3. "
             "<recomp-color primary>Random</recomp-color>: a different one each time you start.<br /><br />";
         if (choice < launcher_posters) {
             about += "<img src=\"?/conker/poster_preview_" + std::to_string(choice) + "\" style=\"width: 480dp; height: 270dp;\" />";
@@ -378,7 +380,8 @@ namespace {
         conker.add_bool_option(
             "skip_intro", "Skip Intro",
             "Starts the game <recomp-color primary>straight at the save menu</recomp-color> in the bar, skipping the legal screens, the Nintendo "
-            "logo and the opening scene.",
+            "logo and the opening scene.<br />From December 18 to January 3 the opening always plays, for Christmas, and this is greyed out. "
+            "Your choice comes back after that.",
             false);
         conker.add_option_change_callback("skip_intro",
             [](recomp::config::ConfigValueVariant cur, recomp::config::ConfigValueVariant, recomp::config::OptionChangeContext) {
@@ -436,6 +439,20 @@ namespace {
         add_bool("saving_icon", "Autosave Icon",
             "Shows Conker's head in the <recomp-color primary>bottom-right corner</recomp-color> while the game saves (at checkpoints and on the "
             "save menu), so you know your progress is safe. The original game shows none.", true, &saving_icon_on);
+        conker.add_enum_option("christmas", "Christmas",
+            "Conker and everyone in the bar put on Santa hats, the bar is decorated, and there's snow on the menus and on the opening's "
+            "Rareware sign. The launcher has its Christmas poster. The story never changes.<br />"
+            "<recomp-color primary>Automatic</recomp-color>: from December 18 to January 3. "
+            "<recomp-color primary>Always</recomp-color> and <recomp-color primary>Never</recomp-color>: whatever the date.<br />"
+            "From December 18 to January 3 the opening always plays, unless this is on Never.",
+            { { 0u, "Automatic", "Automatic" }, { 1u, "Always", "Always" }, { 2u, "Never", "Never" } }, 0u);
+        conker.add_option_change_callback("christmas",
+            [](recomp::config::ConfigValueVariant cur, recomp::config::ConfigValueVariant, recomp::config::OptionChangeContext context) {
+                conker::christmas::set_choice(std::get<uint32_t>(cur));
+                if (context != recomp::config::OptionChangeContext::Load) {
+                    lock_preset_settings((Experience)std::get<uint32_t>(recompui::config::get_config("conker").get_option_value("experience")));
+                }
+            });
         // The posters: frontend.cpp's poster_folders, in this order, then Random.
         conker.add_enum_option("launcher_poster", "Launcher Poster", launcher_poster_about(0),
             { { 0u, "Current", "Current" }, { 1u, "Old", "Old" }, { 2u, "King", "King" }, { 3u, "Chainsaw", "Chainsaw" },
@@ -709,7 +726,7 @@ uint32_t conker::launcher_poster() {
 
 bool conker::skip_intro() {
     static const bool forced = std::getenv("CONKER_SKIP_INTRO") != nullptr;
-    return skip_intro_enabled || forced;
+    return (skip_intro_enabled && !conker::christmas::keeps_opening()) || forced;
 }
 
 bool conker::model_detail::always_highest() {

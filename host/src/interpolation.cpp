@@ -100,6 +100,18 @@ namespace {
     gpr shadow_dl_start = 0;
 }
 
+void conker::interpolation::begin_group(uint8_t* rdram, uint32_t& list, uint32_t id) {
+    gpr dl = (gpr)(int32_t)list;
+    put_group(rdram, dl, id, object_group_params);
+    list = (uint32_t)dl;
+}
+
+void conker::interpolation::end_group(uint8_t* rdram, uint32_t& list) {
+    gpr dl = (gpr)(int32_t)list;
+    put_pop(rdram, dl);
+    list = (uint32_t)dl;
+}
+
 void conker::shadows::game_frame() {
     game_frames++;
 }
@@ -109,17 +121,22 @@ void conker::shadows::game_frame() {
 // the new stack) tells its callers apart (the object, its shadow...). The group's
 // commands go first, and the function writes after them. IDs are neither 0
 // (G_EX_ID_IGNORE) nor 0xFFFFFFFF (G_EX_ID_AUTO).
+static uint32_t object_drawn = 0;
 extern "C" void conker_object_matrix_group_begin(uint8_t* rdram, recomp_context* ctx) {
     const uint32_t object = (uint32_t)ctx->r5 & 0xFFFF;
     const uint32_t kind = (uint32_t)MEM_W(0x168, ctx->r29) & 0xFF;
     gpr dl = ctx->r4;
     put_group(rdram, dl, 0x43000000u | (kind << 16) | object, object_group_params);
     ctx->r4 = dl;
+    object_drawn = object;
+    conker::christmas::object_begin((uint32_t)dl);
 }
 
 // At its return: $v0 is the end of what it wrote. The group is popped after it.
 extern "C" void conker_object_matrix_group_end(uint8_t* rdram, recomp_context* ctx) {
-    gpr dl = ctx->r2;
+    uint32_t list = (uint32_t)ctx->r2;
+    conker::christmas::object_end(rdram, object_drawn, list);
+    gpr dl = (gpr)(int32_t)list;
     put_pop(rdram, dl);
     ctx->r2 = dl;
 }

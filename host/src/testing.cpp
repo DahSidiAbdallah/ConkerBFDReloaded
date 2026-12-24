@@ -5,7 +5,7 @@
 //   CONKER_SNAP_AT=s+... at each of these game seconds, prints "[snap] s" and holds the
 //                        game still until snaps\t<s>.png exists (snap.ps1 -Log takes it),
 //                        so screenshots land on the same moment at any speed.
-//   CONKER_RDRAM_DUMP=1  also saves the game's memory (8 MB, as RT64 sees it) at each of them,
+//   CONKER_RDRAM_DUMP=1  also saves the game's memory (16 MB: ours is past the game's 8) at each of them,
 //                        as snaps\t<s>.rdram (tools/textures/scan_rdram.py finds pictures in it).
 // Times here are game time: screen refreshes (60 a second) since the game started.
 
@@ -179,7 +179,7 @@ void conker::testing::on_vi(uint8_t* rdram) {
         std::printf("[snap] %s\n", snap.name.c_str());
         if (std::getenv("CONKER_RDRAM_DUMP") != nullptr && rdram != nullptr) {
             if (FILE* f = std::fopen((snap_dir / ("t" + snap.name + ".rdram")).string().c_str(), "wb")) {
-                std::fwrite(rdram, 1, 8 * 1024 * 1024, f);
+                std::fwrite(rdram, 1, 16 * 1024 * 1024, f);
                 std::fclose(f);
             }
         }

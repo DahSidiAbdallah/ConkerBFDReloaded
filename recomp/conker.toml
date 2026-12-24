@@ -1009,3 +1009,14 @@ text = "{ extern void conker_trace_attach(uint8_t*, recomp_context*, int); conke
 func = "func_150311C4"
 before_vram = 0x150311C4
 text = "{ extern int conker_photo_draw_attachment(uint8_t*, recomp_context*); if (conker_photo_draw_attachment(rdram, ctx)) return; }"
+
+# Christmas (host/src/christmas.cpp): the pictures the menus' words are, drawn by func_151ED430, get snow on them.
+[[patches.hook]]
+func = "func_151ED430"
+before_vram = 0x151ED430
+text = "{ extern void conker_christmas_picture_begin(uint8_t*, recomp_context*); conker_christmas_picture_begin(rdram, ctx); }"
+
+[[patches.hook]]
+func = "func_151ED430"
+before_vram = 0x151ED8DC
+text = "{ extern void conker_christmas_picture_end(uint8_t*, recomp_context*); conker_christmas_picture_end(rdram, ctx); }"

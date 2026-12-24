@@ -19,7 +19,7 @@ endif()
 # The version: shown in the launcher and in the exe's Properties. A suffix (e.g. "-beta") marks test builds.
 set(CONKER_VERSION_MAJOR 1)
 set(CONKER_VERSION_MINOR 4)
-set(CONKER_VERSION_PATCH 9)
+set(CONKER_VERSION_PATCH 10)
 set(CONKER_VERSION_SUFFIX "")
 set(CONKER_VERSION_STRING "${CONKER_VERSION_MAJOR}.${CONKER_VERSION_MINOR}.${CONKER_VERSION_PATCH}${CONKER_VERSION_SUFFIX}")
 configure_file(src/version.h.in "${CMAKE_CURRENT_BINARY_DIR}/generated/version.h" @ONLY)
@@ -72,6 +72,7 @@ add_executable(ConkerBFDReloaded
     src/pad_mappings.cpp
     src/field_of_view.cpp
     src/crosshair.cpp
+    src/christmas.cpp
     src/qol.cpp
     src/cash_hud.cpp
     src/ledge_grab.cpp

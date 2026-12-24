@@ -996,6 +996,7 @@ static void test_attach_sweep(uint8_t* rdram, recomp_context* ctx) {
     if (on && t >= 1.6) { attach_call(rdram, ctx, false, ids[k]); on = false; k++; }
 }
 
+volatile int conker_reflections_on = 0; // the Reflections setting
 extern "C" volatile int rt64_conker_ambient_occlusion, rt64_conker_shadows, rt64_conker_glow, rt64_conker_reflections,
     rt64_conker_depth_of_field, rt64_conker_motion_blur;
 
@@ -1019,7 +1020,7 @@ static void test_effects() {
         rt64_conker_ambient_occlusion = (which & 1) != 0;
         rt64_conker_shadows = (which & 2) != 0;
         rt64_conker_glow = (which & 4) != 0;
-        rt64_conker_reflections = (which & 8) != 0;
+        conker_reflections_on = (which & 8) != 0;
         rt64_conker_depth_of_field = (which & 16) != 0;
         rt64_conker_motion_blur = (which & 32) != 0;
     }
@@ -1147,9 +1148,13 @@ bool conker::photo::view(uint8_t* rdram, recomp_context* ctx) {
     // The steel tunnels and tanks: their walls and floors get a sheen with Reflections.
     const int32_t where = MEM_W(0, (gpr)(int32_t)current_room);
     rt64_conker_steel_room = where == 0x12 || where == 0x17 || where == 0x28;
+    // Not in the opening's logo scene: the signs' gold has its own painted shine, and there's only darkness around to reflect, which
+    // left hard-edged patches on the R.
+    rt64_conker_reflections = conker_reflections_on && where != 0x21;
     // Lava, which lights what's near it with Light Glow.
     rt64_conker_lava_room = where == 0x14;
     const gpr eye = ctx->r29 + 0xEC, look = ctx->r29 + 0xE0;
+    conker::christmas::new_frame();
     if (!is_open) {
         for (int i = 0; i < 3; i++) {
             last_eye[i] = read_float(rdram, eye, i * 4);
@@ -1194,6 +1199,9 @@ extern "C" int conker_photo_hide_hud(uint8_t* rdram, recomp_context* ctx) {
 // Hook: the start of an object's drawing (func_1502C974, $a0 the display list, $a1 the object's index). True
 // skips it (returning the list as it was): Conker and what hangs off him, while he's hidden.
 extern "C" int conker_photo_hide_object(uint8_t* rdram, recomp_context* ctx) {
+    uint32_t list = (uint32_t)ctx->r4;
+    conker::christmas::scene(rdram, list);
+    ctx->r4 = (gpr)(int32_t)list;
     if (!is_open || conker_shown || !part_of_conker(rdram, (int)(int32_t)ctx->r5)) {
         return false;
     }
@@ -1225,7 +1233,7 @@ extern "C" int conker_photo_draw_attachment(uint8_t* rdram, recomp_context* ctx)
     inside = false;
     for (; (uint32_t)at < (uint32_t)ctx->r2; at += 8) {
         if ((uint32_t)MEM_W(0, at) == 0xDE000000u && MEM_W(4, at) == model) {
-            MEM_W(4, at) = (int32_t)conker::santa_hat(rdram);
+            MEM_W(4, at) = (int32_t)conker::santa_hat(rdram, true);
         }
     }
     return true;

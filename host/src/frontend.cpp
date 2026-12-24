@@ -178,18 +178,7 @@ namespace {
         poster_done = poster_pieces.empty();
     }
 
-    // December 18 to January 6: the Christmas poster shows instead of the first, and Random can pick it.
-    bool is_christmas() {
-        const std::time_t now = std::time(nullptr);
-        std::tm local{};
-#ifdef _WIN32
-        localtime_s(&local, &now);
-#else
-        localtime_r(&now, &local);
-#endif
-        return (local.tm_mon == 11 && local.tm_mday >= 18) || (local.tm_mon == 0 && local.tm_mday <= 6);
-    }
-
+    // At Christmas (christmas.cpp) its poster shows instead of the first, and Random can pick it.
     // Shows the poster a Launcher Poster choice picks (Random: a different one than now).
     void show_poster(uint32_t choice) {
         size_t index = choice;
@@ -197,9 +186,9 @@ namespace {
             static std::mt19937 random{ std::random_device{}() };
             do {
                 index = random() % std::size(poster_folders);
-            } while (index == poster_shown || (index == christmas_poster && !is_christmas()));
+            } while (index == poster_shown || (index == christmas_poster && !conker::christmas::on()));
         }
-        else if (index == 0 && is_christmas()) {
+        else if (index == 0 && conker::christmas::on()) {
             index = christmas_poster;
         }
         poster_holder->clear_children();

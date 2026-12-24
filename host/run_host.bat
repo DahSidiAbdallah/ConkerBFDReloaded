@@ -18,6 +18,7 @@ if exist C:\ConkerRecompWin\grab_debug.flag set CONKER_GRAB_DEBUG=1
 if exist C:\ConkerRecompWin\grab_jump.flag set CONKER_TEST_GRAB_JUMP=1
 if exist C:\ConkerRecompWin\swim_debug.flag set CONKER_SWIM_DEBUG=1
 if exist C:\ConkerRecompWin\prompt_debug.flag set CONKER_PROMPT_DEBUG=1
+if exist C:\ConkerRecompWin\test_date.txt set /p CONKER_TEST_DATE=<C:\ConkerRecompWin\test_date.txt
 if exist C:\ConkerRecompWin\track.flag set CONKER_TEST_TRACK=1
 if exist C:\ConkerRecompWin\gpu_times.flag set CONKER_TEST_GPU_TIMES=1
 if exist C:\ConkerRecompWin\track_fast.flag set CONKER_TEST_TRACK_FAST=1

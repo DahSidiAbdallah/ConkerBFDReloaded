@@ -266,6 +266,24 @@ namespace conker {
         void add_volume_options();
     }
 
-    // santa_hat.cpp: the display list of Photo Mode's Santa hat (made in memory the first time).
-    uint32_t santa_hat(uint8_t* rdram);
+    namespace interpolation { // interpolation.cpp: a matrix group of our own, opened and closed at `list`
+        void begin_group(uint8_t* rdram, uint32_t& list, uint32_t id);
+        void end_group(uint8_t* rdram, uint32_t& list);
+    }
+
+    // christmas.cpp: the bar's decorations and hats, and the snow on its words and on the opening's Rareware sign.
+    namespace christmas {
+        bool on();                         // by the date, or as the setting says
+        bool season();                     // December 18 to January 3
+        bool keeps_opening();              // the opening plays whatever Skip Intro says
+        void set_choice(uint32_t choice);  // the setting: 0 by date, 1 always, 2 never
+        void object_begin(uint32_t list);
+        void object_end(uint8_t* rdram, uint32_t object, uint32_t& list);
+        void scene(uint8_t* rdram, uint32_t& list);
+        void new_frame();
+    }
+
+    // santa_hat.cpp: the display list of the Santa hat (made in memory the first time).
+    // as_helmet: with the place of the army helmet on Conker's head, which Photo Mode swaps it for; else drawn where the list is.
+    uint32_t santa_hat(uint8_t* rdram, bool as_helmet = false);
 }

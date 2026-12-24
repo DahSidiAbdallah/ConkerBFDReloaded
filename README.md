@@ -117,6 +117,8 @@ or keys. On or off on the Conker tab.
 * **Conker's Detail:** Conker stays on his most detailed model at any camera distance.
 * Pause when you alt-tab.
 * **Launcher Poster:** pick the launcher's picture from 10 designs (with a preview), or a random one each start.
+* **Christmas:** from December 18 to January 3 the bar is decorated, everyone in it wears a Santa hat, and there's snow on
+  the menus and the opening's Rareware sign. The opening always plays then. It can also be on all year, or never.
 
 #### Accessibility
 Toggle instead of hold for R-Look and crouch, walk with L (hold or toggle), **Ledge Grab** (catch the edge when
