@@ -1,9 +1,10 @@
 // SDL sound output. The game hands over each mixed buffer (osAiSetNextBuffer) and
-// paces itself by what's still queued (osAiGetLength), so SDL runs in queue mode.
+// paces itself by what's still waiting to be played (osAiGetLength).
 
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
+#include <deque>
 #include <mutex>
 #include <vector>
 
@@ -19,6 +20,47 @@ namespace {
     SDL_AudioDeviceID device = 0;
     std::vector<float> converted;
     uint32_t current_frequency = 22050;
+
+    // What waits to be played. Playing starts once there's a little in reserve, and again after it ran out (the PC was
+    // busy: loading, or starting up). Started with nothing in reserve, it ran out over and over: the crackle (#48).
+    // Running out and starting again fade, as a sudden stop is a click.
+    constexpr size_t reserve = 736 * 2; // frames: two of the game's buffers, 67 ms
+    constexpr int fade_frames = 96;
+    std::mutex waiting_mutex;
+    std::deque<float> waiting;
+    bool playing = false;
+    int faded_in = 0;
+    float last[channels] = {};
+    uint32_t times_ran_out = 0;
+
+    void play(void*, Uint8* stream, int bytes) {
+        float* out = (float*)stream;
+        const int frames = bytes / (int)(channels * sizeof(float));
+        std::lock_guard lock{waiting_mutex};
+        if (!playing && waiting.size() >= reserve * channels) {
+            playing = true;
+            faded_in = 0;
+        }
+        for (int i = 0; i < frames; i++) {
+            if (playing && waiting.size() < channels) {
+                playing = false;
+                times_ran_out++;
+            }
+            if (playing) {
+                const float gain = faded_in < fade_frames ? (float)faded_in++ / fade_frames : 1.0f;
+                for (int c = 0; c < channels; c++) {
+                    last[c] = waiting.front() * gain;
+                    waiting.pop_front();
+                    out[i * channels + c] = last[c];
+                }
+            } else {
+                for (int c = 0; c < channels; c++) {
+                    last[c] *= 0.95f;
+                    out[i * channels + c] = last[c];
+                }
+            }
+        }
+    }
 }
 
 void conker::sound::set_frequency(uint32_t frequency) {
@@ -28,6 +70,9 @@ void conker::sound::set_frequency(uint32_t frequency) {
         return;
     }
     if (device != 0) {
+        if (current_frequency == frequency) {
+            return;
+        }
         SDL_CloseAudioDevice(device);
     }
     current_frequency = frequency;
@@ -36,6 +81,7 @@ void conker::sound::set_frequency(uint32_t frequency) {
     want.format = AUDIO_F32SYS;
     want.channels = channels;
     want.samples = 256;
+    want.callback = play;
     device = SDL_OpenAudioDevice(nullptr, 0, &want, nullptr, 0);
     if (device == 0) {
         std::fprintf(stderr, "[sound] SDL_OpenAudioDevice failed: %s\n", SDL_GetError());
@@ -58,7 +104,8 @@ void conker::sound::queue_samples(int16_t* samples, size_t count) {
     }
     // Muted while fast-forwarding (Skip Intro, test runs).
     if (ultramodern::get_speed_multiplier() == 1) {
-        SDL_QueueAudio(device, converted.data(), (Uint32)(count * sizeof(float)));
+        std::lock_guard waiting_lock{waiting_mutex};
+        waiting.insert(waiting.end(), converted.begin(), converted.end());
     }
     // CONKER_RECORD_WAV=path: also write what's played to a WAV file (testing).
     static FILE* wav = [] {
@@ -92,6 +139,13 @@ void conker::sound::queue_samples(int16_t* samples, size_t count) {
     // CONKER_PROBE=1: print the output's loudness every two seconds (debugging).
     static const bool probe = SDL_getenv("CONKER_PROBE") != nullptr;
     if (probe) {
+        static uint32_t reported = 0;
+        std::lock_guard waiting_lock{waiting_mutex};
+        if (times_ran_out != reported) {
+            std::printf("[sound] ran out %u times\n", reported = times_ran_out);
+        }
+    }
+    if (probe) {
         static double sum = 0;
         static size_t n = 0, reports = 0;
         for (size_t i = 0; i < count; i++) {
@@ -115,6 +169,7 @@ size_t conker::sound::frames_remaining() {
     // audio thread shortens its next buffer when much is left, so counting the whole
     // queue makes it underrun: leave one buffer (736 frames) out.
     constexpr uint32_t one_buffer = 736;
-    uint32_t queued = SDL_GetQueuedAudioSize(device) / (channels * sizeof(float));
+    std::lock_guard waiting_lock{waiting_mutex};
+    const uint32_t queued = (uint32_t)(waiting.size() / channels);
     return queued > one_buffer ? queued - one_buffer : 0;
 }

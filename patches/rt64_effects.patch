@@ -52,17 +52,357 @@
          }
  
          void vertex(State *state, DisplayList **dl) {
---- a/src/shared/rt64_f3d_defines.h
-+++ b/src/shared/rt64_f3d_defines.h
-@@ -98,6 +98,8 @@
- #define CVG_X_ALPHA 0x1000
- #define ALPHA_CVG_SEL 0x2000
- #define FORCE_BL 0x4000
-+#define G_CONKER_SHINY 0x00000002 // not the N64's: textured by the way it faces, as metal is (see rt64_gbi_f3dex2cbfd.cpp)
-+#define G_CONKER_LIT 0x00000008 // not the N64's: lit by the game's lamps, as characters are and the level isn't (the same)
- #define G_SHADE 0x00000004
- #define G_FOG 0x00010000
- #define G_LIGHTING 0x00020000
+--- a/src/hle/rt64_game_frame.cpp
++++ b/src/hle/rt64_game_frame.cpp
+@@ -5,6 +5,10 @@
+ #include "common/rt64_math.h"
+ 
+ #include "rt64_game_frame.h"
++
++#include <algorithm>
++#include <tuple>
++#include <vector>
+ #include "rt64_workload_queue.h"
+ 
+ #include "xxHash/xxh3.h"
+@@ -548,69 +552,166 @@
+ 
+         // FIXME: Transform set needs to be done per unique workload detected.
+         thread_local std::set<IndexPair> transformCheckSet;
+-        thread_local std::set<IndexPair> tileCheckSet;
+         thread_local std::set<IndexPair> lookAtCheckSet;
+         transformCheckSet.clear();
+-        tileCheckSet.clear();
+         lookAtCheckSet.clear();
+ 
+-        // Traverse the map and fill the set with all the combinations of transforms to check.
+-        for (std::pair<uint64_t, GameCallMap> curIt : curCallHashMap) {
+-            auto prevRange = prevCallHashMap.equal_range(curIt.first);
++        // Conker: only the pairs that can matter, by the draw calls that are alike. (With every pair put in a set, of the many
++        // calls that are alike, this took longer than all the rest: 7 ms of a frame.)
++        struct AlikeCall {
++            const GameCall *call;
++            const Workload *workload;
++            GameCallMap map;
++            uint32_t lookAt; // UINT32_MAX without
++        };
++
++        struct TileCheck { uint32_t tile, tileCount, number, first, last, sortedFirst, sortedLast; bool curMatching, bySorted; };
++        // (Where all of them have to have the same texture, those that do are found by it.)
++        struct SortedTile {
++            uint64_t hashOrID;
++            uint32_t tileCount, number, tile;
++            bool operator<(const SortedTile &o) const { return std::tie(hashOrID, tileCount, number, tile) < std::tie(o.hashOrID, o.tileCount, o.number, o.tile); }
++        };
++        thread_local std::vector<SortedTile> sortedTiles;
++        sortedTiles.clear();
++        thread_local std::vector<AlikeCall> alikeCur, alikePrev;
++        thread_local std::vector<TileCheck> tileChecks;
++        thread_local std::vector<uint32_t> tileOptions;
++        alikePrev.clear();
++        tileChecks.clear();
++        auto alikeCall = [&](const GameScene &scene, const GameCallMap &map) {
++            const GameIndices::Projection &indices = scene.projections[map.sceneProjIndex];
++            const Workload &workload = workloadQueue.workloads[indices.workloadIndex];
++            const GameCall &call = workload.fbPairs[indices.fbPairIndex].projections[indices.projectionIndex].gameCalls[map.callIndex];
++            const uint32_t textureGenMask = G_LIGHTING | G_TEXTURE_GEN;
++            AlikeCall alike = { &call, &workload, map, UINT32_MAX };
++            if ((call.callDesc.geometryMode & textureGenMask) == textureGenMask) {
++                // FIXME: We assume the same look at is used throughout the entire draw call, so we only check the first vertex.
++                alike.lookAt = workload.drawData.lookAtIndices[workload.drawData.faceIndices[call.meshDesc.faceIndicesStart]] >> RSP_LOOKAT_INDEX_SHIFT;
++            }
++
++            return alike;
++        };
++
++        for (auto curIt = curCallHashMap.begin(); curIt != curCallHashMap.end();) {
++            const uint64_t hash = curIt->first;
++            const auto prevRange = prevCallHashMap.equal_range(hash);
++            alikeCur.clear();
++            for (; (curIt != curCallHashMap.end()) && (curIt->first == hash); curIt++) {
++                if (prevRange.first != prevRange.second) {
++                    alikeCur.push_back(alikeCall(curScene, curIt->second));
++                }
++            }
++
++            if (alikeCur.empty()) {
++                continue;
++            }
++
++            const uint32_t prevFirst = uint32_t(alikePrev.size());
+             for (auto prevIt = prevRange.first; prevIt != prevRange.second; prevIt++) {
+-                const GameIndices::Projection &curProjIndices = curScene.projections[curIt.second.sceneProjIndex];
+-                const Workload &curWorkload = workloadQueue.workloads[curProjIndices.workloadIndex];
+-                const FramebufferPair &curFbPair = curWorkload.fbPairs[curProjIndices.fbPairIndex];
+-                const Projection &curProj = curFbPair.projections[curProjIndices.projectionIndex];
+-                const GameCall &curCall = curProj.gameCalls[curIt.second.callIndex];
+-                const GameIndices::Projection &prevProjIndices = prevScene.projections[prevIt->second.sceneProjIndex];
+-                const Workload &prevWorkload = workloadQueue.workloads[prevProjIndices.workloadIndex];
+-                const FramebufferPair &prevFbPair = prevWorkload.fbPairs[prevProjIndices.fbPairIndex];
+-                const Projection &prevProj = prevFbPair.projections[prevProjIndices.projectionIndex];
+-                const GameCall &prevCall = prevProj.gameCalls[prevIt->second.callIndex];
+-                const uint32_t curWorldMatrixCount = (curCall.callDesc.maxWorldMatrix - curCall.callDesc.minWorldMatrix) + 1;
+-                const uint32_t prevWorldMatrixCount = (prevCall.callDesc.maxWorldMatrix - prevCall.callDesc.minWorldMatrix) + 1;
+-                if ((curWorldMatrixCount == prevWorldMatrixCount) && curIt.second.doTransformMatching && prevIt->second.doTransformMatching) {
+-                    for (uint32_t w = 0; w < curWorldMatrixCount; w++) {
+-                        const uint32_t curWorldMatrix = curCall.callDesc.minWorldMatrix + w;
+-                        const uint32_t curGroupIndex = curWorkload.drawData.worldTransformGroups[curWorldMatrix];
+-                        const TransformGroup &curGroup = curWorkload.drawData.transformGroups[curGroupIndex];
+-                        const uint32_t prevWorldMatrix = prevCall.callDesc.minWorldMatrix + w;
+-                        const uint32_t prevGroupIndex = prevWorkload.drawData.worldTransformGroups[prevWorldMatrix];
+-                        const TransformGroup &prevGroup = prevWorkload.drawData.transformGroups[prevGroupIndex];
+-                        if ((curGroup.matrixId == prevGroup.matrixId) && ((curGroup.matrixId == G_EX_ID_AUTO) || ((curGroup.matrixId != G_EX_ID_IGNORE) && (curGroup.ordering == G_EX_ORDER_AUTO)))) {
+-                            transformCheckSet.emplace(curWorldMatrix, prevWorldMatrix);
+-                        }
++                alikePrev.push_back(alikeCall(prevScene, prevIt->second));
++            }
++
++            const uint32_t prevLast = uint32_t(alikePrev.size());
++            std::stable_sort(alikePrev.begin() + prevFirst, alikePrev.end(), [](const AlikeCall &a, const AlikeCall &b) { return a.call->callDesc.tileIndex < b.call->callDesc.tileIndex; });
++
++            const uint32_t sortedFirst = uint32_t(sortedTiles.size());
++            bool sorted = true;
++            for (uint32_t q = prevFirst; (q < prevLast) && sorted; q++) {
++                const AlikeCall &prev = alikePrev[q];
++                sorted = !prev.map.doTileInterpolation || prev.map.doTileMatching;
++                for (uint32_t t = 0; (t < prev.call->callDesc.tileCount) && prev.map.doTileInterpolation; t++) {
++                    const uint32_t tile = prev.call->callDesc.tileIndex + t;
++                    sortedTiles.push_back({ prev.workload->drawData.callTiles[tile].tmemHashOrID, prev.call->callDesc.tileCount, t, tile });
++                }
++            }
++
++            const uint32_t sortedLast = uint32_t(sortedTiles.size());
++            std::sort(sortedTiles.begin() + sortedFirst, sortedTiles.end());
++
++            // (Each only once, or it's all the pairs again.)
++            thread_local std::vector<uint32_t> curLookAts, prevLookAts;
++            curLookAts.clear();
++            prevLookAts.clear();
++            for (const AlikeCall &cur : alikeCur) {
++                if ((cur.lookAt != UINT32_MAX) && (std::find(curLookAts.begin(), curLookAts.end(), cur.lookAt) == curLookAts.end())) {
++                    curLookAts.push_back(cur.lookAt);
++                }
++            }
++
++            for (uint32_t q = prevFirst; (q < prevLast) && !curLookAts.empty(); q++) {
++                if ((alikePrev[q].lookAt != UINT32_MAX) && (std::find(prevLookAts.begin(), prevLookAts.end(), alikePrev[q].lookAt) == prevLookAts.end())) {
++                    prevLookAts.push_back(alikePrev[q].lookAt);
++                }
++            }
++
++            for (uint32_t curLookAt : curLookAts) {
++                for (uint32_t prevLookAt : prevLookAts) {
++                    lookAtCheckSet.emplace(curLookAt, prevLookAt);
++                }
++            }
++
++            // The matrices of the same ID, at the same place of as many. (Many calls share them: each only once.)
++            struct AlikeMatrix {
++                uint32_t id, count, number, matrix;
++                bool operator<(const AlikeMatrix &o) const { return std::tie(id, count, number, matrix) < std::tie(o.id, o.count, o.number, o.matrix); }
++                bool operator==(const AlikeMatrix &o) const { return std::tie(id, count, number, matrix) == std::tie(o.id, o.count, o.number, o.matrix); }
++            };
++
++            thread_local std::vector<AlikeMatrix> curMatrices, prevMatrices;
++            curMatrices.clear();
++            prevMatrices.clear();
++            auto addMatrices = [](const AlikeCall &alike, bool ofCur, std::vector<AlikeMatrix> &matrices) {
++                const DrawCall &desc = alike.call->callDesc;
++                const DrawData &drawData = alike.workload->drawData;
++                const uint32_t count = (desc.maxWorldMatrix - desc.minWorldMatrix) + 1;
++                for (uint32_t w = 0; (w < count) && alike.map.doTransformMatching; w++) {
++                    const uint32_t matrix = desc.minWorldMatrix + w;
++                    const TransformGroup &group = drawData.transformGroups[drawData.worldTransformGroups[matrix]];
++                    const AlikeMatrix alikeMatrix = { group.matrixId, count, w, matrix };
++                    if (ofCur && (group.matrixId != G_EX_ID_AUTO) && ((group.matrixId == G_EX_ID_IGNORE) || (group.ordering != G_EX_ORDER_AUTO))) {
++                        continue;
++                    }
++
++                    if (matrices.empty() || !(matrices.back() == alikeMatrix)) {
++                        matrices.push_back(alikeMatrix);
+                     }
+                 }
++            };
+ 
+-                if ((curCall.callDesc.tileCount == prevCall.callDesc.tileCount) && (curIt.second.doTileInterpolation && prevIt->second.doTileInterpolation)) {
+-                    for (uint32_t t = 0; t < curCall.callDesc.tileCount; t++) {
+-                        const DrawCallTile &curCallTile = curWorkload.drawData.callTiles[curCall.callDesc.tileIndex + t];
+-                        const DrawCallTile &prevCallTile = prevWorkload.drawData.callTiles[prevCall.callDesc.tileIndex + t];
+-                        bool doTileMatching = curIt.second.doTileMatching && prevIt->second.doTileMatching;
+-                        if (doTileMatching && (curCallTile.tmemHashOrID != prevCallTile.tmemHashOrID)) {
+-                            continue;
+-                        }
++            for (const AlikeCall &cur : alikeCur) {
++                addMatrices(cur, true, curMatrices);
++            }
++
++            for (uint32_t q = prevFirst; (q < prevLast) && !curMatrices.empty(); q++) {
++                addMatrices(alikePrev[q], false, prevMatrices);
++            }
+ 
+-                        tileCheckSet.emplace(curCall.callDesc.tileIndex + t, prevCall.callDesc.tileIndex + t);
++            std::sort(curMatrices.begin(), curMatrices.end());
++            curMatrices.erase(std::unique(curMatrices.begin(), curMatrices.end()), curMatrices.end());
++            std::sort(prevMatrices.begin(), prevMatrices.end());
++            prevMatrices.erase(std::unique(prevMatrices.begin(), prevMatrices.end()), prevMatrices.end());
++            for (const AlikeMatrix &cur : curMatrices) {
++                for (auto it = std::lower_bound(prevMatrices.begin(), prevMatrices.end(), AlikeMatrix{ cur.id, cur.count, cur.number, 0 }); it != prevMatrices.end(); it++) {
++                    if ((it->id != cur.id) || (it->count != cur.count) || (it->number != cur.number)) {
++                        break;
+                     }
++
++                    transformCheckSet.emplace(cur.matrix, it->matrix);
+                 }
++            }
+ 
+-                const uint32_t textureGenMask = G_LIGHTING | G_TEXTURE_GEN;
+-                const bool curUsesTextureGen = (curCall.callDesc.geometryMode & textureGenMask) == textureGenMask;
+-                const bool prevUsesTextureGen = (prevCall.callDesc.geometryMode & textureGenMask) == textureGenMask;
+-                if (curUsesTextureGen && prevUsesTextureGen && (true && true)) { // TODO: Do look at matching condition.
+-                    // FIXME: We assume the same look at is used throughout the entire draw call, so we only check the first vertex.
+-                    const uint32_t curVertexIndex = curWorkload.drawData.faceIndices[curCall.meshDesc.faceIndicesStart];
+-                    const uint32_t prevVertexIndex = prevWorkload.drawData.faceIndices[prevCall.meshDesc.faceIndicesStart];
+-                    const uint32_t curLookAtIndex = curWorkload.drawData.lookAtIndices[curVertexIndex] >> RSP_LOOKAT_INDEX_SHIFT;
+-                    const uint32_t prevLookAtIndex = prevWorkload.drawData.lookAtIndices[prevVertexIndex] >> RSP_LOOKAT_INDEX_SHIFT;
+-                    lookAtCheckSet.emplace(curLookAtIndex, prevLookAtIndex);
++            for (const AlikeCall &cur : alikeCur) {
++                const GameCall &curCall = *cur.call;
++                for (uint32_t t = 0; (t < curCall.callDesc.tileCount) && cur.map.doTileInterpolation; t++) {
++                    const uint32_t tile = curCall.callDesc.tileIndex + t;
++                    tileChecks.push_back({ tile, curCall.callDesc.tileCount, t, prevFirst, prevLast, sortedFirst, sortedLast, cur.map.doTileMatching != 0, sorted && (cur.map.doTileMatching != 0) });
+                 }
+             }
+         }
+ 
++        std::stable_sort(tileChecks.begin(), tileChecks.end(), [](const TileCheck &a, const TileCheck &b) { return a.tile < b.tile; });
++
+         // Compute all the differences between transforms and insert them into a vector that will be sorted according to the differences.
+         thread_local std::vector<MatchCandidate> matchCandidates;
+         matchCandidates.clear();
+@@ -648,13 +749,9 @@
+         }
+ 
+         // Check for tile matches.
+-        for (const IndexPair &indices : tileCheckSet) {
+-            if (firstCurWorkloadMap.tiles[indices.first].mapped) {
+-                continue;
+-            }
+-
++        auto matchTiles = [&](const IndexPair &indices) {
+             if (firstCurWorkloadMap.prevTilesMapped[indices.second]) {
+-                continue;
++                return;
+             }
+ 
+             // Check for tile compatibility.
+@@ -670,7 +767,7 @@
+                 (curTile.cms != prevTile.cms) ||
+                 (curTile.cmt != prevTile.cmt))
+             {
+-                continue;
++                return;
+             }
+ 
+             GameFrameMap::TileMap &curTileMap = firstCurWorkloadMap.tiles[indices.first];
+@@ -717,6 +814,69 @@
+             curTileMap.mapped = true;
+             firstCurWorkloadMap.prevTilesMapped[indices.second] = true;
+             tileInterpolationUsed = tileInterpolationUsed || tileScrolled;
++        };
++
++        for (size_t c = 0; c < tileChecks.size();) {
++            // (In order, as of all the pairs sorted. Mostly a tile is of one call only.)
++            const uint32_t tile = tileChecks[c].tile;
++            size_t after = c + 1;
++            while ((after < tileChecks.size()) && (tileChecks[after].tile == tile)) {
++                after++;
++            }
++
++            auto option = [&](const TileCheck &check, uint32_t q) {
++                const AlikeCall &prev = alikePrev[q];
++                if ((prev.call->callDesc.tileCount != check.tileCount) || !prev.map.doTileInterpolation) {
++                    return UINT32_MAX;
++                }
++
++                const uint32_t prevTile = prev.call->callDesc.tileIndex + check.number;
++                if (check.curMatching && prev.map.doTileMatching && (firstCurWorkload.drawData.callTiles[tile].tmemHashOrID != prev.workload->drawData.callTiles[prevTile].tmemHashOrID)) {
++                    return UINT32_MAX;
++                }
++
++                return prevTile;
++            };
++
++            const GameFrameMap::TileMap &curTileMap = firstCurWorkloadMap.tiles[tile];
++            if ((after == c + 1) && tileChecks[c].bySorted) {
++                const TileCheck &check = tileChecks[c];
++                const SortedTile from = { firstCurWorkload.drawData.callTiles[tile].tmemHashOrID, check.tileCount, check.number, 0 };
++                const auto last = sortedTiles.begin() + check.sortedLast;
++                for (auto it = std::lower_bound(sortedTiles.begin() + check.sortedFirst, last, from); (it != last) && !curTileMap.mapped; it++) {
++                    if ((it->hashOrID != from.hashOrID) || (it->tileCount != from.tileCount) || (it->number != from.number)) {
++                        break;
++                    }
++
++                    matchTiles(IndexPair(tile, it->tile));
++                }
++            }
++            else if (after == c + 1) {
++                for (uint32_t q = tileChecks[c].first; (q < tileChecks[c].last) && !curTileMap.mapped; q++) {
++                    const uint32_t prevTile = option(tileChecks[c], q);
++                    if (prevTile != UINT32_MAX) {
++                        matchTiles(IndexPair(tile, prevTile));
++                    }
++                }
++            }
++            else {
++                tileOptions.clear();
++                for (size_t d = c; d < after; d++) {
++                    for (uint32_t q = tileChecks[d].first; q < tileChecks[d].last; q++) {
++                        const uint32_t prevTile = option(tileChecks[d], q);
++                        if (prevTile != UINT32_MAX) {
++                            tileOptions.push_back(prevTile);
++                        }
++                    }
++                }
++
++                std::sort(tileOptions.begin(), tileOptions.end());
++                for (size_t o = 0; (o < tileOptions.size()) && !curTileMap.mapped; o++) {
++                    matchTiles(IndexPair(tile, tileOptions[o]));
++                }
++            }
++
++            c = after;
+         }
+ 
+         // Check for look at matches.
+--- a/src/hle/rt64_rsp.cpp
++++ b/src/hle/rt64_rsp.cpp
+@@ -1490,6 +1490,26 @@
+             used[a] = used[b] = used[c] = true;
+         }
+ 
++        // Conker: a bone an animation switches off (in his gesturing hands, for one) has a matrix of nothing but zeros, which puts
++        // all of it where the game's camera is. From there it can't be seen, but it can from anywhere else (Photo Mode): long
++        // spikes. So nothing is drawn of it.
++        for (uint32_t globalIndex : globalIndices) {
++            const uint32_t worldIndex = (globalIndex < worldIndices.size()) ? worldIndices[globalIndex] : UINT32_MAX;
++            if (worldIndex < workload.drawData.worldTransforms.size()) {
++                const hlslpp::float4x4 &world = workload.drawData.worldTransforms[worldIndex];
++                float size = 0.0f;
++                for (int row = 0; row < 3; row++) {
++                    for (int column = 0; column < 3; column++) {
++                        size += std::abs(float(world[row][column]));
++                    }
++                }
++
++                if (size < 1e-5f) {
++                    return;
++                }
++            }
++        }
++
+         // Indicates the vertex has been used in a tri. Whatever routines modify the vertex afterwards must use a new index instead.
+ 
+         for (int i = 0; i < 3; i++) {
 --- a/src/hle/rt64_workload_queue.cpp
 +++ b/src/hle/rt64_workload_queue.cpp
 @@ -712,6 +712,7 @@
@@ -2052,3 +2392,14 @@
 +#ifdef HLSL_CPU
 +};
 +#endif
+--- a/src/shared/rt64_f3d_defines.h
++++ b/src/shared/rt64_f3d_defines.h
+@@ -98,6 +98,8 @@
+ #define CVG_X_ALPHA 0x1000
+ #define ALPHA_CVG_SEL 0x2000
+ #define FORCE_BL 0x4000
++#define G_CONKER_SHINY 0x00000002 // not the N64's: textured by the way it faces, as metal is (see rt64_gbi_f3dex2cbfd.cpp)
++#define G_CONKER_LIT 0x00000008 // not the N64's: lit by the game's lamps, as characters are and the level isn't (the same)
+ #define G_SHADE 0x00000004
+ #define G_FOG 0x00010000
+ #define G_LIGHTING 0x00020000
