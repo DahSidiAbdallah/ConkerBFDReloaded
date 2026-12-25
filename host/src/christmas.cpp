@@ -60,6 +60,7 @@ namespace {
         put(0xFCFFFFFF, 0xFFFE793C); // the vertices' colours
         put(0xD7000000, 0);
         put(0xDE000000, plain_mode);
+        put(0xF8000000, 0x000000FF); // that mode mixes in the fog's colour, and Conker's round shadow, drawn before, leaves it black
         for (const int16_t* p = from.data(); *p;) {
             if (*p < 0) { p++; continue; } // (a material: there's only the one)
             const int vertices = *p++, triangles = *p++;
