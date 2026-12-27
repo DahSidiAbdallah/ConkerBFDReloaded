@@ -19,11 +19,12 @@ mouse, keyboard and controller support. A **Classic** mode keeps it as close to 
   * [Classic or Modern](#classic-or-modern)
   * [Widescreen With No Black Bars](#widescreen-with-no-black-bars)
   * [High Frame Rate](#high-frame-rate)
-  * [Free Camera](#free-camera)
-  * [Twin-Stick Aiming](#twin-stick-aiming)
+  * [Free Camera (experimental)](#free-camera-experimental)
+  * [Twin-Stick Aiming (experimental)](#twin-stick-aiming-experimental)
   * [Mouse, Keyboard and Gyro](#mouse-keyboard-and-gyro)
   * [Aiming Crosshair](#aiming-crosshair)
-  * [Hold to Skip Cutscenes](#hold-to-skip-cutscenes)
+  * [Graphics Effects (experimental)](#graphics-effects-experimental)
+  * [Hold to Skip Cutscenes (experimental)](#hold-to-skip-cutscenes-experimental)
   * [Photo Mode (experimental)](#photo-mode-experimental)
   * [Quality of Life](#quality-of-life)
   * [Accessibility](#accessibility)
@@ -72,14 +73,14 @@ eyelids waking up in It's War reach the edges too.
 Play at your display's refresh rate or at the original 30 fps. The game still runs its logic at 30 fps, so
 Conker handles exactly as he always did.
 
-#### Free Camera
+#### Free Camera (experimental)
 Turn the camera with the right stick or the mouse, and it stays where you put it. It doesn't go through walls,
 posts or the floor: it comes in where there's no room and glides back out, holds still next to moving objects,
 and stays above ground that rises behind Conker. It tilts a little with slopes, and tilting down past Conker looks
 up. Click the right stick to switch between near, middle and far, or use the mouse wheel. **Camera: Turning
 Response** picks whether the stick's turning eases in and out (Smooth) or follows the stick at once (Direct).
 
-#### Twin-Stick Aiming
+#### Twin-Stick Aiming (experimental)
 * **Swap Sticks:** while aiming, the right stick aims and the left stick moves.
 * **Move While Shooting:** with the shotgun, Conker keeps walking as he fires.
 * **Face Where the Camera Looks:** pressing R aims the way the free camera looks, not the way Conker faces.
@@ -95,14 +96,24 @@ none for thrown things, which fly in an arc. Pick a dot, a cross or a circle, an
 its own crosshair.
 
 #### Graphics Effects (experimental)
-Soft **Shadows**, **Ambient Occlusion**, **Reflections** on water and metal, **Light Glow** from fire, lamps and lava,
-**Depth of Field** and **Motion Blur**. They're on in Modern, off in Classic, and each has its own switch on the
-Graphics tab. They're not used in split screen.
+All of these are experimental:
+
+* **Richer World:** walls and floors with depth, grass, drifting clouds and dust in the air.
+* **Rounded Models:** round characters and objects where the N64 had flat pieces.
+* **Fur:** real hairs on Conker and the furry characters he meets.
+* **Sharper Textures:** the game's own textures, redrawn with clean outlines.
+* **Shadows:** lamps, fires and the sun cast them.
+* **Real Sunlight:** one sun for the places outdoors, and skies with 3D clouds in the big outdoor areas.
+* **Ambient Occlusion, Reflections, Light Glow, Depth of Field and Motion Blur.**
+
+Each has its own switch on the Graphics tab (pick Custom on the Conker tab first). Richer World, Rounded Models, Fur,
+Sharper Textures and Real Sunlight are off until you turn them on; the others are on in Modern. Rounded Models and Sharper
+Textures also work in split screen; the others don't.
 
 They aren't in the original game and are still being improved: they can look wrong in some places, or slow down weaker
 graphics cards.
 
-#### Hold to Skip Cutscenes
+#### Hold to Skip Cutscenes (experimental)
 Hold L (on the keyboard, the key you've set for L) to skip any cutscene, even the first time and the ones the
 original never lets you skip. A ring fills while you hold, so you can't skip by accident. **Skip Intro** goes straight to the bar menu.
 

@@ -223,6 +223,7 @@ namespace {
             finish();
             return;
         }
+        conker::christmas::prepare(rdram);
         std::string error;
         switch (recomp::save_states::restore(rdram, load_state, error)) {
             case recomp::save_states::LoadResult::Loaded:

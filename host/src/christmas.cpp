@@ -136,6 +136,10 @@ bool conker::christmas::on() {
     return c == 0 ? season() : c == 1;
 }
 
+void conker::christmas::prepare(uint8_t* rdram) {
+    if (on()) ready(rdram);
+}
+
 bool conker::christmas::season() {
     // Testing: CONKER_TEST_DATE=MMDD, as if it were that day.
     static const int pretend = std::getenv("CONKER_TEST_DATE") != nullptr ? std::atoi(std::getenv("CONKER_TEST_DATE")) : 0;

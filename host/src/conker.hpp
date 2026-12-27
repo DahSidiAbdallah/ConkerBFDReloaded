@@ -271,8 +271,16 @@ namespace conker {
         void end_group(uint8_t* rdram, uint32_t& list);
     }
 
+    // sunlight.cpp: tells RT64 where the sun is in this room, every frame, and whether there are shadows.
+    namespace sunlight {
+        void update(int32_t room);
+        void steps(uint8_t* rdram, int32_t room); // where someone walks, for the grass and the leaves
+    }
+
     // christmas.cpp: the bar's decorations and hats, and the snow on its words and on the opening's Rareware sign.
     namespace christmas {
+        // Makes its models now (before a save state is loaded: they are outside of what it holds, and its drawing may use them).
+        void prepare(uint8_t* rdram);
         bool on();                         // by the date, or as the setting says
         bool season();                     // December 18 to January 3
         bool keeps_opening();              // the opening plays whatever Skip Intro says

@@ -212,6 +212,11 @@ extern "C" void conker_pause_background_tick(uint8_t* rdram); // pause_backgroun
 
 // Also the pause background's clock (not only testing).
 extern "C" void func_1501D348(uint8_t* rdram, recomp_context* ctx); // the game: go to a room
+extern "C" void func_15017790(uint8_t* rdram, recomp_context* ctx); // the game: go to a room
+extern "C" void func_1509CC94(uint8_t* rdram, recomp_context* ctx); // the game: go to a room
+extern "C" void func_1509CDDC(uint8_t* rdram, recomp_context* ctx); // the game: go to a room
+extern "C" void func_1509CA30(uint8_t* rdram, recomp_context* ctx); // the game: go to a room
+extern "C" void func_1509CA50(uint8_t* rdram, recomp_context* ctx); // the game: go to a room
 
 namespace {
     float read_real(uint8_t* rdram, int32_t address) {
@@ -230,7 +235,7 @@ namespace {
 
 // Testing aids, for starting a test anywhere in seconds instead of playing up to it:
 // CONKER_TEST_WARP=seconds:room:entrance (room in hex) sends Conker to that room and entrance at that
-// time, as the game's own exits do (func_1501D348(room, entrance, 0, 0, 0)); several can follow,
+// time, as the game's own exits do (func_1501D348(room, entrance, 0, 0, 0)); entrance 1000 + n is scene n of its chapter menu; several can follow,
 // separated by ';'. Then
 // CONKER_TEST_PLACE=seconds:x:y:z:facing (facing in 65536ths of a turn) puts him at a spot.
 // Several places can follow, separated by ';'. Run at the start of the game's frame.
@@ -278,10 +283,45 @@ static void test_travel(uint8_t* rdram, recomp_context* ctx) {
         recomp_context c = *ctx;
         c.r29 = ctx->r29 - 0x40; // stack room below the frame's
         MEM_W(0x10, c.r29) = 0;
+        // An entrance of 1000 and more is one of the game's own 116 scenes (its chapter menu's): what has to have happened before it is
+        // set, as that menu does.
+        if (warp.entrance >= 1000) {
+            const int scene = warp.entrance - 1000;
+            auto call = [&](void (*what)(uint8_t*, recomp_context*)) { recomp_context own = c; own.r4 = scene; what(rdram, &own); return (int)own.r2; };
+            call(func_15017790);
+            call(func_1509CC94);
+            call(func_1509CDDC);
+            warp.room = call(func_1509CA30);
+            warp.entrance = call(func_1509CA50) & 0xFF;
+            std::printf("[testing] scene %02X: room %02X entrance %d\n", (unsigned)scene, (unsigned)warp.room, warp.entrance);
+        }
         c.r4 = warp.room; c.r5 = warp.entrance; c.r6 = 0; c.r7 = 0;
         func_1501D348(rdram, &c);
         std::printf("[testing] warp to room %02X entrance %d\n", warp.room, warp.entrance);
         break;
+    }
+    // (Where he really is: a cutscene can keep him from going, and then it's asked for again.)
+    static int32_t room_now = -1;
+    const int32_t room = MEM_W(0, (gpr)(int32_t)0x800BE9F0);
+    if (room != room_now && !warps.empty()) {
+        std::printf("[now] room %02X at %.1f\n", (unsigned)room, t);
+    }
+    room_now = room;
+    static const bool insist = std::getenv("CONKER_TEST_INSIST") != nullptr;
+    static double asked = 0.0;
+    static size_t reached = SIZE_MAX; // (Once he's been there, where the game sends him next is its own business.)
+    for (size_t i = warps.size(); insist && i-- > 0;) {
+        if (warps[i].done) {
+            if (room == warps[i].room) {
+                reached = i;
+            }
+            if (reached != i && t > warps[i].at + 1.2 && t > asked + 0.8 && t < warps[i].at + 4.0) {
+                asked = t;
+                warps[i].done = false;
+                warps[i].at = std::min(warps[i].at, t);
+            }
+            break;
+        }
     }
     constexpr int32_t player = (int32_t)0x800CC2D0;
     for (Place& place : places) {
@@ -289,6 +329,20 @@ static void test_travel(uint8_t* rdram, recomp_context* ctx) {
             continue;
         }
         place.done = true;
+        // (An x of 99999: every step of the story counts as done, for places that change on the way.)
+        if (place.x > 90000.0f) {
+            for (int32_t step = 0; step < 0xCC; step++) {
+                MEM_B(step, (gpr)(int32_t)0x800D2E70) = 3;
+            }
+            for (int32_t flag = 0; flag < 0x19; flag++) {
+                MEM_B(flag, (gpr)(int32_t)0x800D2E50) = (int8_t)0xFF;
+            }
+            const int32_t more = MEM_W(0, (gpr)(int32_t)0x800D2E4C);
+            for (int32_t flag = 0; more != 0 && flag < 0x1B; flag++) {
+                MEM_B(flag, (gpr)more) = (int8_t)0xFF;
+            }
+            continue;
+        }
         write_real(rdram, player + 0x14, place.x);
         write_real(rdram, player + 0x18, place.y);
         write_real(rdram, player + 0x1C, place.z);

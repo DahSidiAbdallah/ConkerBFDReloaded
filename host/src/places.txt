@@ -1,0 +1,357 @@
+R"PLACES(
+# How each place looks with the graphics effects, by its room number in the game. Built into the program (sunlight.cpp); a test run reads
+# this file itself and looks at it again whenever it's saved (CONKER_TEST_PLACES). What isn't here keeps the game's own light and sky.
+#   like 0C             the same as another place above, to begin with
+#   sun 250 36 1        where it is: degrees around and above the horizon, and how strong
+#   sunlight, skylight  the colours of its light, and of the light in the shade
+#   air r g b much      the colour of the air, and how much there is of it
+#   high, low, hills    the sky overhead and at the horizon, and the hills far away; clouds 0 to 1
+#   moon                a dark sky: the sun is the moon, and there are stars (after low). Without hills, there are none
+#   water r g b far     the deep of the water, and how far one sees into it
+#   flowers             grow there; night: it keeps the game's own light while the game's sky is dark
+#   steel               walls and floors with a sheen; lava: glowing rock lights what's near it
+#   tone 1 .9 .8 .7 .8 1 1.2  what's in the light is multiplied by the first three, what's in the dark by the next, and how strong colours are
+#   mist r g b much high      it lies on the floor, that high
+#   specks r g b many rise size  in the air (many: 1 as usual, to 3); glowing 1: they give light; bubbles: that's what they are
+#   wet much            puddles on the floor; ripples much: light off moving water plays on everything
+#   smooth much         walls and floors of something soft, to 1: hardly any bumps
+#   bare                no grass (it's only a lamp or the paint that's green); dull: no reflections
+
+[06] Windy: a bright morning, warm in the sun and cool in the shade
+sun 250 36 1
+sunlight 1.2 0.99 0.66
+skylight 0.54 0.63 0.8
+air 1 0.88 0.62 0.45
+high 0.09 0.27 0.8
+low 0.6 0.79 0.96
+clouds 0.5
+hills 0.2 0.36 0.16
+water 0.03 0.23 0.3 170
+flowers
+night
+
+[0C] Barn Boys: late in the afternoon, gold in the sun and blue in the shade
+sun 200 42 1
+sunlight 1.14 0.92 0.58
+skylight 0.6 0.66 0.79
+air 1 0.78 0.46 0.5
+high 0.16 0.3 0.74
+low 0.96 0.78 0.5
+clouds 0.45
+hills 0.34 0.33 0.12
+water 0.05 0.2 0.24 150
+flowers
+
+[37] The weasel's poo scam: a low, hot sun in a red sky
+sun 215 34 1
+sunlight 1.24 0.84 0.5
+skylight 0.66 0.54 0.56
+air 1 0.5 0.24 0.55
+high 0.5 0.1 0.06
+low 0.98 0.46 0.16
+clouds 0.4
+hills 0.24 0.1 0.07
+water 0.16 0.1 0.05 110
+
+[3F] The raptors' temple (multiplayer)
+like 37
+
+[14] Bugga's lava arena
+lava
+tone 1.06 1.0 0.9 0.92 0.84 0.86 1.1
+specks 1 0.45 0.12 2 28 1.9
+glowing 0.9
+
+[12] The safe
+steel
+bare
+tone 1.04 1.02 0.98 0.8 0.92 1.1 1.1
+ripples 1.02
+
+[17] The Clang's water
+steel
+bare
+tone 1.04 1.14 1.14 0.8 1.2 1.4 1.2
+mist 0.0192 0.108 0.132 1.0 900
+specks 0.6 0.9 1 1.8 26 3.2
+glowing 0.35
+bubbles
+ripples 3.74
+
+[28] The tank's tunnel: acid
+steel
+bare
+tone 1.16 1.02 0.88 1.18 1.05 0.95 1.1
+mist 0.06 0.084 0.024 0.6 50
+
+[0E] The tanks
+tone 1.04 1.05 0.88 0.82 0.96 0.94 1.12
+mist 0.084 0.144 0.036 0.9 65
+bare
+
+[18] The throne room
+tone 1.12 0.96 0.86 0.86 0.8 1.12 1.18
+mist 0.108 0.048 0.144 0.9 50
+wet 1.02
+bare
+
+[1A] The bank (multiplayer)
+bare
+
+[1D] The bar
+tone 1.16 1.04 0.86 1.12 1.02 1.0 1.12
+mist 0.12 0.0864 0.036 0.7 110
+bare
+
+[21] The opening's logo: only darkness around to reflect
+bare
+dull
+
+[27] The beehive: honeycomb, everything golden
+tone 1.03 0.98 0.88 1.02 0.86 0.7 1.0
+mist 0.312 0.18 0.036 0.5 110
+specks 1 0.78 0.3 1.7 5 1.1
+glowing 0.3
+wet 0.765
+smooth 0.65
+bare
+
+[1B] The war: army crates and planks
+tone 1.08 1.0 0.88 0.84 0.92 1.02 1.12
+mist 0.096 0.101 0.072 0.8 60
+wet 0.85
+bare
+
+[23] The war: the stone landing at night
+tone 1.04 1.02 1.0 0.78 0.88 1.18 1.18
+mist 0.072 0.108 0.216 1.0 60
+wet 1.19
+bare
+
+[25] The floor of coloured lights
+bare
+
+[26] The war: crates on a stone floor
+tone 1.06 1.0 0.9 0.82 0.9 1.08 1.12
+mist 0.084 0.096 0.108 0.9 55
+wet 1.36
+bare
+
+[3B] The blown-up windmill, at night
+tone 1.02 1.06 1.04 0.78 0.95 1.14 1.18
+mist 0.084 0.204 0.216 1.0 60
+specks 0.6 1 0.35 0.45 3 1.4
+glowing 0.9
+wet 0.85
+bare
+
+[41] The barrel in the dark water
+tone 1.1 1.16 1.14 1.12 1.36 1.6 1.15
+mist 0.06 0.144 0.144 1.6 70
+ripples 1.36
+bare
+water 0.02 0.09 0.075 220
+
+[34] The war (multiplayer): army crates
+bare
+
+[19] The stone-faced island
+tone 1.1 1.0 0.84 0.82 0.88 1.02 1.15
+mist 0.216 0.144 0.048 0.5 70
+
+[2C] The poo cabin
+tone 1.12 1.0 0.82 0.86 0.84 0.92 1.12
+mist 0.12 0.108 0.036 0.7 60
+
+[00] The bull and the cows
+sun 235 38 0.45
+sunlight 1.1 0.95 0.85
+skylight 0.8 0.78 0.95
+air 0.62 0.6 0.95 0.15
+high 0.16 0.15 0.62
+low 0.62 0.6 0.98
+clouds 0.55
+tone 1.12 1.0 0.84 0.92 0.84 0.86 1.12
+mist 0.144 0.096 0.036 0.5 50
+specks 1 0.8 0.45 1.5 -4 1.1
+glowing 0.08
+water 0.13 0.05 0.03 22
+
+[35] Inside the poo mountain: warm and damp
+tone 1.12 0.99 0.82 0.92 0.78 0.7 1.12
+mist 0.192 0.108 0.0288 1.0 75
+wet 1.36
+
+[01] The barn
+tone 1.12 1.0 0.82 0.86 0.84 0.96 1.14
+specks 1 0.82 0.5 1.8 -4 1.1
+glowing 0.08
+mist 0.12 0.084 0.036 0.5 70
+
+[10] The barn: the haystack
+tone 1.12 0.98 0.8 0.9 0.82 0.86 1.12
+specks 1 0.75 0.4 1.8 6 1.1
+glowing 0.1
+mist 0.168 0.096 0.036 0.6 80
+
+[0B] Bats Tower: old wet stone
+tone 1.08 1.02 0.9 0.76 0.9 1.08 1.14
+mist 0.072 0.108 0.12 1.0 90
+wet 1.19
+bare
+water 0.02 0.12 0.13 260
+
+[07] Bats Tower: the water
+tone 1.08 1.06 0.96 0.86 1.1 1.24 1.18
+mist 0.036 0.12 0.12 1.0 90
+ripples 1.7
+wet 1.02
+water 0.022 0.23 0.42 380
+
+[0A] The boiler: fire below
+tone 1.14 0.98 0.8 0.84 0.8 0.9 1.14
+mist 0.24 0.096 0.024 0.8 90
+specks 1 0.42 0.1 2.2 28 1.7
+glowing 1.0
+wet 0.85
+
+[02] The caverns of the Uga Bugas
+tone 1.08 1.0 0.92 0.88 0.86 1.06 1.2
+mist 0.12 0.108 0.18 0.9 80
+wet 0.595
+
+[43] Uga Buga: the lake of lava
+lava
+tone 1.1 0.98 0.86 1.0 0.8 0.82 1.1
+mist 0.312 0.084 0.0192 0.8 80
+specks 1 0.42 0.08 3 34 2.1
+glowing 1.1
+
+[32] Uga Buga: the lava race
+lava
+tone 1.1 0.98 0.86 1.0 0.8 0.82 1.1
+mist 0.312 0.084 0.0192 0.8 80
+specks 1 0.42 0.08 3 34 2.1
+glowing 1.1
+
+[33] The lava race (multiplayer)
+lava
+tone 1.1 0.98 0.86 1.0 0.8 0.82 1.1
+mist 0.312 0.084 0.0192 0.8 80
+specks 1 0.42 0.08 3 34 2.1
+glowing 1.1
+
+[31] The Rock Solid club
+tone 1.06 1.0 1.04 0.95 0.85 1.1 1.25
+mist 0.156 0.072 0.24 1.0 60
+wet 1.19
+bare
+
+[3C] Count Batula's mansion
+tone 1.12 1.0 0.88 0.82 0.9 1.26 1.2
+mist 0.144 0.168 0.276 2.2 55
+specks 0.8 0.85 1 1.5 -3 1.1
+glowing 0.06
+wet 0.425
+bare
+
+[22] The other side: Gregg
+tone 1.02 1.04 1.06 0.78 0.94 1.16 1.15
+mist 0.06 0.12 0.168 1.0 40
+wet 0.255
+bare
+
+[2B] The harbour at night (multiplayer)
+water 0.035 0.12 0.4 280
+
+[29] The dam and the lake
+tone 1.05 1.03 0.96 0.78 0.96 1.08 1.16
+ripples 1.36
+mist 0.048 0.12 0.12 0.6 60
+water 0.05 0.5 0.95 120
+
+[04] The war: the beach
+sun 250 30 0.3
+sunlight 0.8 0.85 1.0
+skylight 0.9 0.88 1.0
+air 0.3 0.12 0.08 0.2
+high 0.035 0.025 0.075
+low 0.36 0.11 0.05
+moon
+clouds 0.7
+tone 1.03 1.0 0.95 0.92 0.96 1.1 1.0
+mist 0.144 0.0768 0.0528 0.9 80
+specks 1 0.45 0.15 1.4 -9 1.2
+glowing 0.7
+water 0.03 0.1 0.13 300
+
+[1E] The war: the tunnel
+tone 1.05 1.01 0.93 0.95 0.94 1.04 1.03
+mist 0.108 0.0864 0.0624 0.8 70
+wet 0.68
+bare
+
+[1C] The war: the canyon
+sun 0 48 0.3
+sunlight 0.8 0.86 1.0
+skylight 0.9 0.9 1.0
+air 0.12 0.09 0.12 0.2
+high 0.018 0.025 0.07
+low 0.13 0.07 0.075
+moon
+clouds 0.6
+tone 1.08 0.99 0.9 0.84 0.88 1.06 1.12
+mist 0.144 0.096 0.072 0.8 70
+specks 0.9 0.6 0.4 1.3 -8 1.1
+glowing 0.1
+bare
+water 0.03 0.09 0.1 200
+
+[13] The war: the eel in the water
+tone 1.06 1.03 0.92 0.8 0.98 1.12 1.14
+ripples 1.19
+wet 1.02
+mist 0.048 0.108 0.108 0.8 60
+water 0.02 0.1 0.11 240
+
+[2F] The war: the medical room
+tone 1.14 1.16 1.04 1.02 1.14 1.14 1.12
+mist 0.072 0.096 0.072 0.7 45
+wet 1.02
+bare
+
+[39] The heist: the way in
+tone 1.06 1.04 1.0 0.86 0.94 1.14 1.12
+wet 1.87
+smooth 0.75
+bare
+mist 0.072 0.084 0.12 0.6 50
+
+[36] The heist: the lobby
+water 0 0 0 -1
+tone 1.06 1.04 1.0 0.86 0.94 1.14 1.12
+wet 1.87
+smooth 0.75
+bare
+
+[3A] The heist: the vault
+tone 1.06 1.04 1.0 0.86 0.94 1.14 1.12
+wet 1.87
+smooth 0.75
+bare
+mist 0.048 0.072 0.108 0.7 40
+
+[38] The heist: the boardroom
+water 0 0 0 -1
+tone 1.05 1.0 0.94 0.8 0.86 1.16 1.15
+mist 0.048 0.06 0.12 0.8 40
+bare
+
+[40] The end: grates over the fire
+tone 1.12 0.97 0.86 0.92 0.8 0.98 1.15
+mist 0.264 0.084 0.036 0.9 70
+specks 1 0.42 0.12 2.2 30 1.8
+glowing 1.0
+wet 0.68
+bare
+)PLACES"
