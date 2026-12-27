@@ -271,7 +271,7 @@ void conker::look_aim::add_options(recomp::config::Config& config) {
     static const std::vector<recomp::config::ConfigOptionEnumOption> toggle = {
         { Toggle::Off, "Off", "Off" }, { Toggle::On, "On", "On" },
     };
-    config.add_enum_option(options::aim_swap_sticks, "Aiming: Swap Sticks",
+    config.add_enum_option(options::aim_swap_sticks, "Aiming: Swap Sticks (experimental)",
         "Aim like a third-person shooter: while you aim (the shotgun, the slingshot, the sniper scope, R-Look...), the "
         "right stick aims and the left stick moves, in single player. Conker keeps facing where you aim and walks the way "
         "you push, sideways and back too (his legs play the walk forward: the game has no sidestep). With the mouse, the "
@@ -285,13 +285,13 @@ void conker::look_aim::add_options(recomp::config::Config& config) {
         "camera with it) toward one, whatever the stick does. <recomp-color primary>On</recomp-color> is the original. "
         "Off leaves the aim to you.",
         toggle, Toggle::On);
-    config.add_enum_option(options::aim_move_while_shooting, "Aiming: Move While Shooting",
+    config.add_enum_option(options::aim_move_while_shooting, "Aiming: Move While Shooting (experimental)",
         "With the shotgun, Conker keeps walking as he fires, in single player, where in the original each shot stopped "
         "him for a second. He still waits as long between shots. With Swap Sticks as well, you aim with the right "
-        "stick and move with the left the whole time, twin-stick style. (Experimental: the shotgun only so far.)"
+        "stick and move with the left the whole time, twin-stick style. (The shotgun only so far.)"
         "<br /><recomp-color primary>Off</recomp-color>: as in the original.",
         toggle, Toggle::Off);
-    config.add_enum_option(options::aim_face_camera, "Aiming: Face Where the Camera Looks",
+    config.add_enum_option(options::aim_face_camera, "Aiming: Face Where the Camera Looks (experimental)",
         "With the free camera, aiming a gun (the shotgun, the twin guns) starts the way the camera looks, in single "
         "player: turn the camera to the left and press R, and Conker aims to the left."
         "<br /><recomp-color primary>Off</recomp-color>: as in the original, aiming starts the way Conker faces.",

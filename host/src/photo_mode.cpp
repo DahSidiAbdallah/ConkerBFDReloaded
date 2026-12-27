@@ -40,6 +40,7 @@
 // The picture: RT64 copies the next frame shown back from the GPU (rt64_conker_capture_request, before
 // the menus are drawn over it), and it's written out on a thread of its own.
 
+#include <memory>
 #include <algorithm>
 #include <atomic>
 #include <chrono>
@@ -254,6 +255,8 @@ namespace {
     // saves pictures then.
     std::vector<double> test_toggles, test_shots;
     size_t next_toggle = 0, next_shot = 0;
+    float test_turn = 0.0f; // how far the camera turns after each of those pictures (PHOTO_VIEW's fourth number)
+    double test_turn_at = 0.0;
 
     float read_float(uint8_t* rdram, gpr base, int32_t offset) {
         uint32_t word = (uint32_t)MEM_W(offset, base);
@@ -359,8 +362,76 @@ namespace {
         }
     }
 
+    // Testing: CONKER_TEST_BURST="seconds:count": that many frames in a row from then on, as they're shown, to find what flickers
+    // in play. Kept until they're all there, then written as Photos/Conker_burst_NN.png. Several ("seconds:count,seconds:count"):
+    // Conker_burst_A_NN.png, then B and so on.
+    int burst_left = 0;
+    int burst_number = -1; // of several
+    std::vector<std::vector<uint8_t>> burst;
+
+    void burst_frame(const uint8_t* data, uint32_t width, uint32_t height, uint32_t row_pitch, int hdr) {
+        std::vector<uint8_t> pixels((size_t)width * height * 3);
+        for (uint32_t y = 0; y < height; y++) {
+            const uint8_t* row = data + (size_t)y * row_pitch;
+            uint8_t* out = pixels.data() + (size_t)y * width * 3;
+            for (uint32_t x = 0; x < width; x++) {
+                for (int i = 0; i < 3; i++) {
+                    out[x * 3 + i] = hdr ? row[x * 8 + i * 2 + 1] : row[x * 4 + i];
+                }
+            }
+        }
+        burst.push_back(std::move(pixels));
+        if (--burst_left > 0) {
+            return;
+        }
+        const auto frames = std::make_shared<std::vector<std::vector<uint8_t>>>(std::move(burst));
+        burst.clear();
+        const std::string which = burst_number >= 0 ? std::string(1, (char)('A' + burst_number)) + "_" : "";
+        for (size_t first = 0; first < 4; first++) {
+            std::thread([first, width, height, frames, which]() {
+                const std::filesystem::path folder = recomp::get_config_path() / "Photos";
+                std::error_code ec;
+                std::filesystem::create_directories(folder, ec);
+                for (size_t i = first; i < frames->size(); i += 4) {
+                    char name[64];
+                    std::snprintf(name, sizeof(name), "Conker_burst_%s%02d.png", which.c_str(), (int)i);
+                    stbi_write_png((folder / name).string().c_str(), (int)width, (int)height, 3, (*frames)[i].data(), (int)width * 3);
+                }
+                std::printf("[burst] written\n");
+            }).detach();
+        }
+    }
+
+    void test_burst() {
+        static size_t next = 0;
+        static const std::vector<std::pair<double, int>> asked = [] {
+            std::vector<std::pair<double, int>> all;
+            const char* text = std::getenv("CONKER_TEST_BURST");
+            double at = 0.0;
+            int count = 0, used = 0;
+            while (text != nullptr && std::sscanf(text, "%lf:%d%n", &at, &count, &used) == 2 && count > 0) {
+                all.push_back({ at, count });
+                text += used;
+                text += *text == ',' ? 1 : 0;
+            }
+            return all;
+        }();
+        if (next < asked.size() && burst_left == 0 && conker::testing::game_seconds() >= asked[next].first) {
+            const int count = asked[next].second;
+            burst_number = asked.size() > 1 ? (int)next : -1;
+            next++;
+            burst.reserve(count);
+            burst_left = count;
+            rt64_conker_capture_request = count;
+        }
+    }
+
     // The picture, on RT64's present thread: kept as RGBA8 (fully opaque) and written out on a thread of its own.
     void capture_done(const uint8_t* data, uint32_t width, uint32_t height, uint32_t row_pitch, int hdr) {
+        if (burst_left > 0) {
+            burst_frame(data, width, height, row_pitch, hdr);
+            return;
+        }
         std::vector<uint8_t> pixels((size_t)width * height * 4);
         const int which = filter_now;
         const bool vignette_on = vignette_now != 0;
@@ -638,10 +709,10 @@ namespace {
         distance = std::clamp(std::sqrt(d[0] * d[0] + d[1] * d[1] + d[2] * d[2]), nearest, farthest);
         pitch = std::clamp(std::asin(std::clamp(d[1] / distance, -1.0f, 1.0f)), -max_pitch, max_pitch);
         yaw = std::atan2(d[0], d[2]);
-        // Testing: CONKER_TEST_PHOTO_VIEW="yaw pitch distance" (degrees) starts it circling Conker, 40 up, from there.
+        // Testing: CONKER_TEST_PHOTO_VIEW="yaw pitch distance [turn after each picture]" (degrees) starts it circling Conker, 40 up, from there.
         if (const char* v = std::getenv("CONKER_TEST_PHOTO_VIEW")) {
             float vy = 0.0f, vp = 0.0f, vd = 300.0f;
-            std::sscanf(v, "%f %f %f", &vy, &vp, &vd);
+            std::sscanf(v, "%f %f %f %f", &vy, &vp, &vd, &test_turn);
             for (int i = 0; i < 3; i++) focus[i] = read_float(rdram, (gpr)(int32_t)player_object, 0x14 + i * 4);
             focus[1] += 40.0f;
             yaw = vy * degrees_to_radians;
@@ -669,7 +740,8 @@ namespace {
         hat = 0;
         holding = 0;
         face = 0;
-        face_steps = 0;
+        // The game keeps two of his body's vertices, drawn in turn: both have to be of this moment, or his mouth jumps between two.
+        face_steps = morph_frames * 2;
         world_steps = 0;
         posed = false;
         held_direction = 0;
@@ -997,12 +1069,13 @@ static void test_attach_sweep(uint8_t* rdram, recomp_context* ctx) {
 }
 
 volatile int conker_reflections_on = 0; // the Reflections setting
+extern volatile int conker_shadows_on, conker_sunlight_on; // (sunlight.cpp)
 extern "C" volatile int rt64_conker_ambient_occlusion, rt64_conker_shadows, rt64_conker_glow, rt64_conker_reflections,
-    rt64_conker_depth_of_field, rt64_conker_motion_blur;
+    rt64_conker_depth_of_field, rt64_conker_motion_blur, rt64_conker_grass, rt64_conker_round, rt64_conker_fur, rt64_conker_sharp_textures, rt64_conker_lamp_level;
 
 // Testing: CONKER_TEST_EFFECTS="seconds:which ..." turns the graphics effects on and off then (1 ambient occlusion,
 // 2 shadows, 4 glow, 8 reflections, 16 depth of field,
-// 32 motion blur, added up), to compare them on one still picture.
+// 32 motion blur, 64 richer world, 128 rounded models, 256 fur, 512 sharper textures, 1024 lamps shine through the level, 2048 real sunlight, added up), to compare them on one still picture.
 static void test_effects() {
     static const std::vector<std::pair<double, int>> times = [] {
         std::vector<std::pair<double, int>> list;
@@ -1018,16 +1091,24 @@ static void test_effects() {
     if (next < times.size() && conker::testing::game_seconds() >= times[next].first) {
         const int which = times[next++].second;
         rt64_conker_ambient_occlusion = (which & 1) != 0;
-        rt64_conker_shadows = (which & 2) != 0;
+        conker_shadows_on = (which & 2) != 0;
+        rt64_conker_shadows = conker_shadows_on;
+        conker_sunlight_on = (which & 2048) != 0;
         rt64_conker_glow = (which & 4) != 0;
         conker_reflections_on = (which & 8) != 0;
         rt64_conker_depth_of_field = (which & 16) != 0;
         rt64_conker_motion_blur = (which & 32) != 0;
+        rt64_conker_grass = (which & 64) != 0;
+        rt64_conker_round = (which & 128) != 0;
+        rt64_conker_fur = (which & 256) != 0;
+        rt64_conker_sharp_textures = (which & 512) != 0;
+        rt64_conker_lamp_level = (which & 1024) == 0;
     }
 }
 
 extern "C" int conker_photo_frame(uint8_t* rdram, recomp_context* ctx) {
     test_effects();
+    test_burst();
     test_attach(rdram, ctx);
     test_attach_sweep(rdram, ctx);
     const double t = conker::testing::game_seconds();
@@ -1072,8 +1153,15 @@ extern "C" int conker_photo_frame(uint8_t* rdram, recomp_context* ctx) {
     if (!is_open) {
         return false;
     }
+    if (test_turn != 0.0f && test_turn_at > 0.0 && t >= test_turn_at) {
+        yaw += test_turn * degrees_to_radians;
+        test_turn_at = 0.0;
+    }
     if (pressed(button_a) || (next_shot < test_shots.size() && t >= test_shots[next_shot])) {
-        if (next_shot < test_shots.size() && t >= test_shots[next_shot]) next_shot++;
+        if (next_shot < test_shots.size() && t >= test_shots[next_shot]) {
+            next_shot++;
+            test_turn_at = t + 0.5;
+        }
         rt64_conker_capture_request = 1;
         flash_at = std::chrono::steady_clock::now().time_since_epoch().count();
         std::printf("[photo] picture asked for\n");
@@ -1137,7 +1225,6 @@ extern "C" int conker_photo_frame(uint8_t* rdram, recomp_context* ctx) {
 // From conker_mouse_camera_view (free_camera.cpp): func_1512C490 about to build a camera's view from its copies of
 // the eye ($sp+0xEC) and the look-at point ($sp+0xE0). The game's are kept (where Photo Mode starts from); while
 // it's open, ours replace them. True when ours were put in.
-extern "C" volatile int rt64_conker_steel_room, rt64_conker_lava_room;
 extern "C" volatile float rt64_conker_focus; // RT64's effects: how far what the camera looks at is
 
 bool conker::photo::view(uint8_t* rdram, recomp_context* ctx) {
@@ -1145,14 +1232,11 @@ bool conker::photo::view(uint8_t* rdram, recomp_context* ctx) {
     if ((uint32_t)camera != (uint32_t)MEM_W(0, (gpr)(int32_t)current_camera)) {
         return false;
     }
-    // The steel tunnels and tanks: their walls and floors get a sheen with Reflections.
     const int32_t where = MEM_W(0, (gpr)(int32_t)current_room);
-    rt64_conker_steel_room = where == 0x12 || where == 0x17 || where == 0x28;
-    // Not in the opening's logo scene: the signs' gold has its own painted shine, and there's only darkness around to reflect, which
-    // left hard-edged patches on the R.
-    rt64_conker_reflections = conker_reflections_on && where != 0x21;
-    // Lava, which lights what's near it with Light Glow.
-    rt64_conker_lava_room = where == 0x14;
+    conker::sunlight::update(where);
+    if (!is_open) {
+        conker::sunlight::steps(rdram, where);
+    }
     const gpr eye = ctx->r29 + 0xEC, look = ctx->r29 + 0xE0;
     conker::christmas::new_frame();
     if (!is_open) {

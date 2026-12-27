@@ -22,7 +22,7 @@
 // way the C-buttons' turning places it earlier in the same update (func_15122C5C). As in the
 // HarbourMasters ports' free look, the player's angle is kept and only the distance gives: the
 // eye goes as far out along its line from the look-at point as the camera's ball has room
-// (ball_room), in at once and back out eased (in the view, func_151284C4). It's placed directly,
+// (ball_room), gliding (see Steadiness). It's placed directly,
 // so the game's collision (which slides the camera from last frame's eye and lets it through the
 // barn's big posts) has nothing left to move.
 //
@@ -86,15 +86,34 @@ namespace {
     // The orbit's distance (the wheel's, the game's closer one in tight spots) glides to a new
     // value over about this many seconds instead of jumping there.
     constexpr float reach_ease_seconds = 0.2f;
-    // Walls and tight spots: when something holds the eye nearer than it was, the view follows at
-    // once (it mustn't go through walls); when there's room again, it eases back out over about
-    // this many seconds, so a camera brushing along walls doesn't jump.
-    constexpr float ease_out_seconds = 0.35f;
-    // A sudden pull in, by more than a quarter of the view's distance, is followed only once the next frame
-    // holds it too. Riding Franky (Haybot Wars), the collision held the eye a few times a second for one frame
-    // alone (shown 620, then 155 for one frame, then 620 again: a player's snapshots), and the view snapped in
-    // and eased back out each time (issue #34). A real wall holds it frame after frame: one frame later.
-    constexpr float sudden_in_share = 0.25f;
+    // Steadiness. The eye's distance glides, in over about glide_in_seconds and out over glide_out_seconds, and it only
+    // goes out as far as there's been room for all of the last out_after_seconds: brushing along walls it stays in
+    // rather than going in and out.
+    constexpr float glide_in_seconds = 0.16f;
+    constexpr float glide_out_seconds = 0.55f;
+    constexpr float out_after_seconds = 0.35f;
+    // It looks to both sides of the eye too, that many degrees around: where the way there is closed the eye may only be
+    // side_degree further out than the wall there for each degree. So turning or walking toward a corner, it comes in
+    // little by little before it, not all at once at it.
+    constexpr float side_looks[] = { 12.0f, 26.0f, 42.0f };
+    constexpr float side_degree = 9.0f;
+    // What comes between it and Conker doesn't pull it in for up to pass_seconds, when it's thin (a post, a crate: past it on
+    // both sides, thin_degrees around, there's room) and the eye is free to move from where it was. A fence or a wall does at
+    // once: it'd hide him, or fill the picture.
+    constexpr float pass_seconds = 0.45f;
+    constexpr float thin_degrees = 11.0f;
+    // With a wall right behind Conker (a squeeze) there's hardly room to come in to: it swings round first, if there's a way,
+    // unless what's between them is this near to the eye.
+    constexpr float pass_squeeze_seconds = 0.8f;
+    constexpr float lens_room = 160.0f;
+    // (Moved further than this in a frame: he's been put somewhere else, and the camera with him.)
+    constexpr float moved_away = 250.0f;
+    // Where the ground rises behind Conker the eye goes up over it, at most this far; past that it comes in.
+    constexpr float rise_most = 26.0f * degrees_to_radians;
+    constexpr float rise_seconds = 0.45f;
+    constexpr float sink_seconds = 0.9f;
+    // (Until it has, it may be this much further out than the ground there lets it.)
+    constexpr float ground_slack = 120.0f;
     // The camera's ball: the eye goes as far out along its line from the look-at point as a ball
     // of this radius fits without touching anything (walls, posts, floor, ceiling), as the game's
     // own camera keeps a 30-unit cylinder (+0x95C) clear for its 4:3 picture. The picture is cut
@@ -124,11 +143,6 @@ namespace {
     constexpr float held_margin = 10.0f;
     constexpr int held_hold = 15;
     constexpr float held_step = 6.0f;
-    // The ball itself can see a moving object only on some frames (It's War's pushable metal box, being pushed:
-    // 65, 391, 391, 391, 65... in a player's recording), and the view came in, eased out and came in again. So where
-    // the ball's room comes in suddenly (by more than held_slack, short of the orbit's reach), the orbit keeps to it
-    // for seen_hold frames, kept as long as the ball sees it again, then eases out as after a wall.
-    constexpr int seen_hold = 10;
     // Slopes (as the HarbourMasters ports' camera does): walking up or down a slope, the view
     // tilts with it so the ground ahead shows: the eye rises (downhill, away from the camera: looking
     // down it) or comes down (uphill), by slope_follow of the slope's angle along the view, at most
@@ -150,6 +164,14 @@ namespace {
     // there's room. Anywhere else the player's angle is kept.
     constexpr float squeeze_lift_step = 10.0f * degrees_to_radians;
     constexpr float lift_ease_seconds = 0.6f;
+    constexpr float lift_up_seconds = 0.2f;
+    // Only once it has been one for squeeze_after_seconds (walking past something close isn't), and until there's been
+    // squeeze_over of room at the player's own angle for squeeze_over_seconds.
+    // (It starts a little before there's hardly any room: he fills the picture by then.)
+    constexpr float squeeze_under = 105.0f;
+    constexpr float squeeze_after_seconds = 0.12f;
+    constexpr float squeeze_over = 190.0f;
+    constexpr float squeeze_over_seconds = 0.4f;
     // Before rising, it turns aside (a wall at the player's angle, often with rock above too, as at
     // the bend at the top of the slope outside the barn, where rising leaves it just above Conker's
     // head): by side_step tries up to side_most each way (on the side it last turned to first), to
@@ -158,8 +180,8 @@ namespace {
     constexpr float side_step = 15.0f * degrees_to_radians;
     constexpr float side_most = 165.0f * degrees_to_radians;
     constexpr float side_room = 120.0f;
-    constexpr float side_in_seconds = 0.12f;
-    constexpr float side_out_seconds = 0.6f;
+    constexpr float side_in_seconds = 0.3f;
+    constexpr float side_out_seconds = 0.8f;
 
     // Scroll wheel notches since the view last read them (SDL event watch: the
     // frontend's own event loop consumes the events).
@@ -187,7 +209,24 @@ namespace {
         float stick_speed[2] = {};      // the stick's eased turning, in mouse pixels a second
         bool placed_directly = false;   // this frame's eye was placed at the orbit's target
         float placed[3] = {};           // the eye placed for the collision this frame
-        float shown_distance = 0.0f;    // the eye's eased distance from the look-at point (0: none yet)
+        float shown_distance = 0.0f;    // the eye's gliding distance from the look-at point (0: none yet)
+        float distance_speed = 0.0f;    // and how fast it changes
+        static constexpr int recent_count = 32;
+        float recent_room[recent_count] = {}; // how far out there was room lately (out_after_seconds), and when
+        double recent_at[recent_count] = {};
+        int recent_next = 0;
+        float passing = 0.0f;           // seconds something has been between the eye and Conker
+        bool through = false;           // it's coming in past that now: what the game's collision does there doesn't count
+        float rise = 0.0f;              // radians the eye is raised over ground that rises behind him
+        float rise_speed = 0.0f;
+        float lift_speed = 0.0f, side_speed = 0.0f;
+        float squeezed = 0.0f;          // seconds it has been a squeeze, or has been none
+        float squeeze_side = 0.0f, squeeze_lift = 0.0f; // the way out of it, kept while it's good
+        bool in_squeeze = false;
+        float last_look[3] = {};        // the look-at point last frame
+        float pushed[3] = {};           // how far the game's collision moved the eye, eased, and last frame's
+        float last_push[3] = {};
+        bool placed_now = false;        // the eye was placed for this frame's view
         float reach = 0.0f;             // the orbit's eased distance (0: none yet)
         float lift = 0.0f;              // radians the eye is raised out of a squeeze
         float side = 0.0f;              // radians the eye is turned aside from the player's angle (walls)
@@ -195,13 +234,11 @@ namespace {
         float ground_at_eye = 0.0f;     // the ground last found under the eye's line, at its far end
         float held = 0.0f;              // the game's collision held the eye this near (0: not held), with:
         int held_frames = 0;            // frames left to keep to it, before letting it out held_step a frame
-        bool held_seen = false;         // held where the ball saw something (seen_hold): let go at once, not by held_step
         bool step_known = false;        // step_from holds where Conker's last slope sample was
         float step_from[3] = {};
         float slope = 0.0f;             // the ground's rise per unit along the view, as last measured
         float shown_slope = 0.0f;       // eased
         double last_view = 0.0;         // game seconds at the last view
-        bool sudden_in = false;         // last frame's collision pulled the eye in suddenly (sudden_in_share)
         bool zoom_click = false;        // the player's right stick was clicked (the next distance)
         bool click_held = false;        // their right stick was held in at the last read
         double stick_last = -1.0;       // game seconds at the last read of their stick (-1: none yet)
@@ -439,12 +476,13 @@ namespace {
         return off <= reached_within * reached_within;
     }
 
-    // How far along dir (a unit vector) from look the camera's ball has room, up to full: the
-    // farthest point the ball gets to from look untouched, with the biggest ball that leaves at least
-    // min_reach, else the most room any of them leaves. The movement step is made for the short moves
-    // of a frame: moved far at once, the ball can pass through a thin post. So it goes in steps of
-    // about its size, and the step it can't make is halved down to where it stops. A smaller ball
-    // goes at least as far as a bigger one: it starts where that one stopped.
+    // How far along dir (a unit vector) from look the camera's ball has room, up to full: the farthest point it gets to
+    // from look untouched. The movement step is made for the short moves of a frame: moved far at once, the ball can pass
+    // through a thin post. So it goes in steps of about its size, and the step it can't make is halved down to where it
+    // stops. A smaller ball goes at least as far as a bigger one: it starts where that one stopped. The less room the
+    // bigger one has (from size_from on), the more the smaller one's counts: all of it at min_reach. (Taken only below
+    // that, the distance jumped from 60 to 300 and back as Conker moved by a unit.)
+    constexpr float size_from = 150.0f;
     // The ground under a point, as the game's own camera finds it under its eye (func_1512BB10 at 0x1512C00C, which
     // then keeps the eye 40 above it): func_1510E8BC with the point's x, y, z on the stack, the height out at $a2.
     // Looked for from `from_y` down (above the eye, so ground above it is found too). no_ground where there's none.
@@ -480,8 +518,9 @@ namespace {
         auto point = [&](float along, float out[3]) {
             for (int i = 0; i < 3; i++) out[i] = look[i] + dir[i] * along;
         };
-        float clear = 0.0f;
+        float clear = 0.0f, room = 0.0f, share = 1.0f;
         for (float radius : ball_radii) {
+            const float before = clear;
             const float step = std::max(radius, 12.0f);
             float from[3], to[3];
             while (clear < full) {
@@ -504,11 +543,30 @@ namespace {
                 }
                 clear = next;
             }
-            if (clear >= std::min(min_reach, full)) {
-                return clear;
+            room += (clear - before) * share;
+            if (clear >= std::min(size_from, full)) {
+                break;
             }
+            share *= std::clamp((size_from - clear) / (size_from - min_reach), 0.0f, 1.0f);
         }
-        return clear;
+        return room;
+    }
+
+    // Glides to a value, starting and stopping softly, over about that many seconds.
+    float glide(float now, float wanted, float& speed, float over, float seconds) {
+        if (seconds <= 0.0f) {
+            return now;
+        }
+        const float rate = 2.0f / over, x = rate * seconds;
+        const float share = 1.0f / (1.0f + x + 0.48f * x * x + 0.235f * x * x * x);
+        const float away = now - wanted, part = (speed + rate * away) * seconds;
+        speed = (speed - rate * part) * share;
+        const float result = wanted + (away + part) * share;
+        if ((wanted > now) == (result > wanted)) { // (not past it)
+            speed = 0.0f;
+            return wanted;
+        }
+        return result;
     }
 }
 
@@ -749,142 +807,216 @@ extern "C" void conker_mouse_camera_collide(uint8_t* rdram, recomp_context* ctx)
     };
     const auto timing_start = std::chrono::steady_clock::now(); // (CONKER_CAM_TRACE)
     const float enough = std::min(min_reach, orbit.reach);
-    // The player's angle: as far out as there's room.
-    float dir[3];
-    direction(0.0f, dir);
-    float distance = ball_room(rdram, ctx, camera, look, dir, orbit.reach);
-    // No room there (the eye would be inside Conker): first turn aside, to the nearest angle with
-    // plenty of room (on the side it last turned to first); where there's none (walls all around),
-    // rise instead, as the game's camera does, looking down at him.
-    float needed_side = 0.0f, needed_lift = 0.0f;
-    if (distance < enough) {
-        const float want = std::min(side_room, orbit.reach);
-        const float first = orbit.side < 0.0f ? -1.0f : 1.0f;
-        for (float turn = side_step; turn <= side_most && needed_side == 0.0f; turn += side_step) {
-            for (float sign : { first, -first }) {
-                float aside[3];
-                direction(0.0f, aside, sign * turn);
-                if (ball_room(rdram, ctx, camera, look, aside, orbit.reach) >= want) {
-                    needed_side = sign * turn;
-                    break;
-                }
-            }
-        }
-        if (needed_side == 0.0f) {
-            for (float lift = squeeze_lift_step; orbit.pitch + lift - squeeze_lift_step < max_pitch; lift += squeeze_lift_step) {
-                float lifted[3];
-                direction(lift, lifted);
-                if (ball_room(rdram, ctx, camera, look, lifted, orbit.reach) >= enough) {
-                    needed_lift = lift;
-                    break;
-                }
-            }
-        }
+    float jumped = 0.0f;
+    for (int i = 0; i < 3; i++) {
+        jumped += (look[i] - orbit.last_look[i]) * (look[i] - orbit.last_look[i]);
+        orbit.last_look[i] = look[i];
     }
-    // Up at once, back down eased.
-    if (needed_lift >= orbit.lift) {
-        orbit.lift = needed_lift;
-    } else {
-        orbit.lift += (needed_lift - orbit.lift) * (1.0f - std::exp(-seconds / lift_ease_seconds));
+    const bool fresh = orbit.shown_distance <= 0.0f || jumped > moved_away * moved_away;
+    if (fresh) {
+        orbit.shown_distance = 0.0f;
+        orbit.distance_speed = orbit.rise = orbit.rise_speed = orbit.lift = orbit.lift_speed = orbit.side = orbit.side_speed = 0.0f;
+        orbit.passing = orbit.squeezed = orbit.squeeze_side = orbit.squeeze_lift = orbit.held = 0.0f;
+        orbit.in_squeeze = false;
+        std::fill(std::begin(orbit.pushed), std::end(orbit.pushed), 0.0f);
+        std::fill(std::begin(orbit.last_push), std::end(orbit.last_push), 0.0f);
+        std::fill(std::begin(orbit.recent_at), std::end(orbit.recent_at), -1.0);
     }
-    // Aside quickly, back eased; to the other side in one go (not back through Conker).
-    if ((needed_side > 0.0f && orbit.side < 0.0f) || (needed_side < 0.0f && orbit.side > 0.0f)) {
-        orbit.side = needed_side;
-    } else {
-        const bool back = std::abs(needed_side) < std::abs(orbit.side);
-        orbit.side += (needed_side - orbit.side) * (1.0f - std::exp(-seconds / (back ? side_out_seconds : side_in_seconds)));
-        if (std::abs(orbit.side - needed_side) < 0.2f * degrees_to_radians) {
-            orbit.side = needed_side;
-        }
-    }
-    if (orbit.lift > 0.0f || orbit.side != 0.0f) {
-        direction(orbit.lift, dir, orbit.side);
-        distance = ball_room(rdram, ctx, camera, look, dir, orbit.reach);
-        // Easing back, an angle on the way without room: straight to the one wanted.
-        if (distance < enough && (orbit.lift != needed_lift || orbit.side != needed_side)) {
-            orbit.lift = needed_lift;
-            orbit.side = needed_side;
-            direction(orbit.lift, dir, orbit.side);
-            distance = ball_room(rdram, ctx, camera, look, dir, orbit.reach);
-        }
-    }
-    // Something the ball sees only now and then (see seen_hold): in suddenly, or seen again while held.
-    if (distance < orbit.reach - held_slack &&
-        ((orbit.shown_distance > 0.0f && distance < orbit.shown_distance - held_slack) || (orbit.held_seen && distance <= orbit.held + held_slack))) {
-        orbit.held = distance;
-        orbit.held_frames = seen_hold;
-        orbit.held_seen = true;
-    }
-    if (dir[1] < 0.0f) {
-        distance = std::min(distance, std::max((cy - lowest) / -dir[1], std::min(tilt_room, distance)));
-    }
-    // The ball doesn't stop at floors (it slides along them, and along anything sloped enough to stand on, like
-    // It's War's tank traps), and the rule above only keeps the eye above Conker's feet: where the ground rises behind
-    // him (It's War's beach) the eye went under it. So the line out to the eye is walked in ground_step steps from his
-    // feet, the ground under each found from a little over the last one (ground_climb: following a rise, not an
-    // overhang high above), and the eye stops where it would come within above_ground of it.
+
+    // The ground. The ball doesn't stop at floors (it slides along them, and along anything sloped enough to stand on), so
+    // where the ground rises behind Conker the eye would go under it: the line out to the eye is walked in ground_step
+    // steps from his feet, the ground under each found from a little over the last one (ground_climb: following a rise,
+    // not an overhang high above), and the eye rises until all of the line is above_ground over it.
+    const float feet = read_float(rdram, camera, 0x2A8);
+    float ground_room = orbit.reach; // how far out it can be with rise_most
     {
-        float ground = read_float(rdram, camera, 0x2A8); // under Conker
-        float clear = 0.0f;
-        bool blocked = false;
-        auto sinks = [&](float along, float& found) {
-            const float x = look[0] + dir[0] * along, y = look[1] + dir[1] * along, z = look[2] + dir[2] * along;
-            found = ground_under(rdram, ctx, x, std::max(y, ground) + ground_climb, z);
-            return found > no_ground + 1.0f && y < found + above_ground;
-        };
-        while (clear < distance) {
-            const float next = std::min(clear + ground_step, distance);
-            float found;
-            if (sinks(next, found)) {
-                float low = clear, high = next;
-                for (int k = 0; k < reach_halvings; k++) {
-                    const float mid = 0.5f * (low + high);
-                    float f;
-                    (sinks(mid, f) ? high : low) = mid;
-                }
-                clear = low;
-                blocked = true;
-                break;
-            }
+        float base[3];
+        direction(orbit.lift, base, orbit.side);
+        const float level = std::max(std::sqrt(base[0] * base[0] + base[2] * base[2]), 0.05f), pitch = std::asin(std::clamp(base[1], -1.0f, 1.0f));
+        const float out = std::min(orbit.reach, fresh ? orbit.reach : orbit.shown_distance + 2.0f * ground_step);
+        float ground = feet, needed = 0.0f, more_before = -0.5f;
+        for (float along = ground_step; along < out + ground_step; along += ground_step) {
+            const float at = std::min(along, out), x = look[0] + base[0] / level * std::cos(pitch) * at, z = look[2] + base[2] / level * std::cos(pitch) * at;
+            const float found = ground_under(rdram, ctx, x, std::max(look[1] + base[1] * at, ground) + ground_climb, z);
             if (found > no_ground + 1.0f) {
                 ground = found;
+                // (Little by little from near him: right behind him it'd be straight up for a step.)
+                const float over = (found + above_ground - cy) / std::max(at, 1.0f);
+                const float more = (over >= 1.0f ? highest_view : std::asin(std::max(over, -1.0f))) - pitch;
+                if (more > rise_most && at > min_reach) {
+                    // (Where between the last step and this one it gets too steep, not in whole steps.)
+                    ground_room = at - ground_step * std::clamp((more - rise_most) / std::max(more - more_before, 0.01f), 0.0f, 1.0f);
+                    break;
+                }
+                more_before = more;
+                needed = std::max(needed, more * std::clamp(at / 160.0f, 0.0f, 1.0f));
             }
-            clear = next;
         }
-        if (blocked) {
-            distance = std::max(clear, std::min(min_reach, distance));
+        needed = std::min(needed, rise_most);
+        orbit.rise = fresh ? needed : glide(orbit.rise, needed, orbit.rise_speed, needed > orbit.rise ? rise_seconds : sink_seconds, seconds);
+    }
+
+    // No room at the player's angle (the eye would be inside Conker): first turn aside, to the nearest angle with
+    // plenty of room (on the side it last turned to first); where there's none (walls all around),
+    // rise instead, as the game's camera does, looking down at him.
+    float dir[3];
+    direction(orbit.rise, dir);
+    const float own_room = ball_room(rdram, ctx, camera, look, dir, orbit.reach);
+    const bool tight = orbit.in_squeeze ? own_room < std::min(squeeze_over, orbit.reach) : own_room < std::min(squeeze_under, orbit.reach);
+    orbit.squeezed = tight != orbit.in_squeeze ? orbit.squeezed + seconds : 0.0f;
+    if (orbit.squeezed > (tight ? squeeze_after_seconds : squeeze_over_seconds) || (fresh && tight)) {
+        orbit.in_squeeze = tight;
+        orbit.squeezed = 0.0f;
+        orbit.squeeze_side = orbit.squeeze_lift = 0.0f;
+    }
+    if (orbit.in_squeeze) {
+        // (The way out it has is kept as long as it's one.)
+        float way[3];
+        direction(orbit.rise + orbit.squeeze_lift, way, orbit.squeeze_side);
+        const bool had = orbit.squeeze_side != 0.0f || orbit.squeeze_lift != 0.0f;
+        if (!had || ball_room(rdram, ctx, camera, look, way, orbit.reach) < enough) {
+            const float want = std::min(side_room, orbit.reach);
+            const float first = orbit.side < 0.0f ? -1.0f : 1.0f;
+            float side = 0.0f, lift = 0.0f;
+            for (float turn = side_step; turn <= side_most && side == 0.0f; turn += side_step) {
+                for (float sign : { first, -first }) {
+                    direction(orbit.rise, way, sign * turn);
+                    if (ball_room(rdram, ctx, camera, look, way, orbit.reach) >= want) {
+                        side = sign * turn;
+                        break;
+                    }
+                }
+            }
+            for (float up = squeeze_lift_step; side == 0.0f && lift == 0.0f && orbit.pitch + up - squeeze_lift_step < max_pitch; up += squeeze_lift_step) {
+                direction(orbit.rise + up, way);
+                if (ball_room(rdram, ctx, camera, look, way, orbit.reach) >= enough) {
+                    lift = up;
+                }
+            }
+            orbit.squeeze_side = side;
+            orbit.squeeze_lift = lift;
         }
-        orbit.ground_at_eye = ground;
+    }
+    const float side_wanted = orbit.in_squeeze ? orbit.squeeze_side : 0.0f, lift_wanted = orbit.in_squeeze ? orbit.squeeze_lift : 0.0f;
+    if (fresh) {
+        orbit.side = side_wanted;
+        orbit.lift = lift_wanted;
+    } else {
+        orbit.side = glide(orbit.side, side_wanted, orbit.side_speed, std::abs(side_wanted) < std::abs(orbit.side) ? side_out_seconds : side_in_seconds, seconds);
+        orbit.lift = glide(orbit.lift, lift_wanted, orbit.lift_speed, lift_wanted < orbit.lift ? lift_ease_seconds : lift_up_seconds, seconds);
+    }
+
+    // How far out there's room, on the line the eye is on.
+    direction(orbit.lift + orbit.rise, dir, orbit.side);
+    auto place = [&](const float way[3], float along, float out[3]) {
+        for (int i = 0; i < 3; i++) out[i] = look[i] + way[i] * along;
+    };
+    float line_room = (orbit.side == 0.0f && orbit.lift == 0.0f) ? own_room : ball_room(rdram, ctx, camera, look, dir, orbit.reach);
+    if (dir[1] < 0.0f) { // (above his feet)
+        line_room = std::min(line_room, std::max((cy - lowest) / -dir[1], std::min(tilt_room, line_room)));
+    }
+    // Something between the two: the eye stays for a while, if it got there without going through anything.
+    ground_room = std::max(ground_room, enough);
+    float room = std::min(line_room, ground_room);
+    bool passed = false;
+    const float pass_most = (tight || orbit.in_squeeze) && room < squeeze_over ? pass_squeeze_seconds : pass_seconds;
+    if (!fresh && room < orbit.shown_distance - 2.0f) {
+        float here[3];
+        place(dir, orbit.shown_distance, here);
+        orbit.passing += seconds;
+        passed = orbit.passing < pass_most && ball_reaches(rdram, ctx, camera, orbit.placed, here, ball_radii[2]);
+        const bool round = room < orbit.shown_distance - lens_room && (orbit.in_squeeze ? orbit.squeeze_side != 0.0f : tight);
+        for (float sign : { -1.0f, 1.0f }) {
+            if (passed && !round) {
+                float way[3];
+                direction(orbit.lift + orbit.rise, way, orbit.side + sign * thin_degrees * degrees_to_radians);
+                passed = ball_room(rdram, ctx, camera, look, way, orbit.shown_distance) >= orbit.shown_distance - 30.0f;
+            }
+        }
+        if (passed) {
+            room = orbit.shown_distance;
+        }
+    } else {
+        orbit.passing = std::max(orbit.passing - seconds, 0.0f);
+    }
+    line_room = std::min(line_room, ground_room + ground_slack);
+    // The sides (side_looks): closed where the ball can't go there from here.
+    float allowed = room;
+    {
+        for (float sign : { -1.0f, 1.0f }) {
+            float from[3], to[3];
+            place(dir, room, from);
+            for (float degrees : side_looks) {
+                const float full = room - side_degree * degrees;
+                if (full <= enough) {
+                    break;
+                }
+                float way[3];
+                direction(orbit.lift + orbit.rise, way, orbit.side + sign * degrees * degrees_to_radians);
+                place(way, room, to);
+                if (!ball_reaches(rdram, ctx, camera, from, to, ball_radii[1])) {
+                    allowed = std::min(allowed, std::max(ball_room(rdram, ctx, camera, look, way, full), enough) + side_degree * degrees);
+                    break;
+                }
+                std::memcpy(from, to, sizeof(from));
+            }
+        }
     }
     // Held by the collision (an object the ball doesn't see): no further out than it allows (see held_hold).
     if (orbit.held > 0.0f) {
         if (orbit.held_frames > 0) {
             orbit.held_frames--;
-        } else if (orbit.held_seen) {
-            orbit.held = 0.0f;
         } else {
             orbit.held += held_step;
         }
-        if (orbit.held <= 0.0f || (!orbit.held_seen && orbit.held >= distance)) {
+        if (orbit.held >= allowed) {
             orbit.held = 0.0f;
-            orbit.held_seen = false;
         } else {
-            distance = std::min(distance, orbit.held);
+            allowed = orbit.held;
         }
     }
+    // The least room there's been lately.
+    orbit.recent_room[orbit.recent_next] = allowed;
+    orbit.recent_at[orbit.recent_next] = now;
+    orbit.recent_next = (orbit.recent_next + 1) % Orbit::recent_count;
+    float lately = allowed;
+    for (int i = 0; i < Orbit::recent_count; i++) {
+        if (orbit.recent_at[i] >= 0.0 && now - orbit.recent_at[i] < out_after_seconds) {
+            lately = std::min(lately, orbit.recent_room[i]);
+        }
+    }
+    const float goal = allowed < orbit.shown_distance ? allowed : std::max(lately, std::min(orbit.shown_distance, allowed));
+    if (fresh) {
+        orbit.shown_distance = allowed;
+    } else {
+        orbit.shown_distance = glide(orbit.shown_distance, goal, orbit.distance_speed, goal < orbit.shown_distance ? glide_in_seconds : glide_out_seconds, seconds);
+        // Behind a wall: in front of it in a moment (a few frames; far less when the sides saw it coming).
+        if (!passed && orbit.shown_distance > line_room + 6.0f) {
+            float here[3];
+            place(dir, orbit.shown_distance, here);
+            if (orbit.passing < pass_most || !ball_reaches(rdram, ctx, camera, orbit.placed, here, ball_radii[2])) {
+                const float over = orbit.shown_distance - (line_room + 6.0f);
+                orbit.shown_distance -= over * (over < 12.0f ? 1.0f : 1.0f - std::exp(-seconds / 0.04f));
+                orbit.distance_speed = std::min(orbit.distance_speed, 0.0f);
+            }
+        }
+    }
+    orbit.through = !fresh && orbit.shown_distance > line_room + 8.0f;
+    const float distance = orbit.shown_distance;
     float target[3];
-    for (int i = 0; i < 3; i++) target[i] = look[i] + dir[i] * distance;
-    // Still under the ground there (a bump between him and the eye, or a rise too steep to come in under): up over
-    // it, as the game's own camera does.
+    place(dir, distance, target);
+    // Still too near the ground there (it rose faster than the eye): over it.
     {
-        const float ground = ground_under(rdram, ctx, target[0], std::max(target[1], orbit.ground_at_eye) + ground_climb, target[2]);
-        if (ground > no_ground + 1.0f && target[1] < ground + above_ground) {
-            target[1] = ground + above_ground;
+        const float ground = ground_under(rdram, ctx, target[0], std::max(target[1], feet) + ground_climb, target[2]);
+        orbit.ground_at_eye = ground;
+        if (ground > no_ground + 1.0f && target[1] < ground + 0.5f * above_ground) {
+            target[1] = ground + 0.5f * above_ground;
         }
     }
     static const bool trace_sight = std::getenv("CONKER_CAM_TRACE") != nullptr;
     if (trace_sight) {
         std::printf("[ground] eye y %.1f ground %.1f feet %.1f\n", target[1], ground_under(rdram, ctx, target[0], std::max(target[1], orbit.ground_at_eye) + ground_climb, target[2]), read_float(rdram, camera, 0x2A8));
+        std::printf("[steady] own %.0f line %.0f passed %d allowed %.0f lately %.0f held %.0f rise %.1f squeeze %d\n", own_room, line_room, (int)passed, allowed, lately, orbit.held, orbit.rise * 57.2958f, (int)orbit.in_squeeze);
         std::printf("[sight] t=%.3f reach %.1f distance %.1f pitch %.1f lift %.1f side %.1f slope %.2f us %lld\n", now, orbit.reach, distance, orbit.pitch * 57.2958f, orbit.lift * 57.2958f, orbit.side * 57.2958f, orbit.shown_slope,
             (long long)std::chrono::duration_cast<std::chrono::microseconds>(std::chrono::steady_clock::now() - timing_start).count());
     }
@@ -897,6 +1029,7 @@ extern "C" void conker_mouse_camera_collide(uint8_t* rdram, recomp_context* ctx)
         orbit.placed[i] = target[i];
     }
     orbit.placed_directly = true;
+    orbit.placed_now = true;
 }
 
 // func_151284C4 (builds the view), after its first instruction: $a0 is the camera. The
@@ -929,41 +1062,8 @@ extern "C" void conker_mouse_camera(uint8_t* rdram, recomp_context* ctx) {
             view_facing_at = conker::testing::game_seconds();
         }
     }
-    // Walls and tight spots: the collision left the eye at +0x2F8. Nearer than the view was: go
-    // there at once. Further: ease back out. Along the same line from the look-at point.
-    if (orbit.engaged) {
-        const double now = conker::testing::game_seconds();
-        const float seconds = (float)std::clamp(now - orbit.last_view, 0.0, 0.1);
-        orbit.last_view = now;
-        float look[3], eye[3], distance = 0.0f;
-        for (int i = 0; i < 3; i++) {
-            look[i] = read_float(rdram, camera, 0x2BC + i * 4);
-            eye[i] = read_float(rdram, camera, 0x2F8 + i * 4) - look[i];
-            distance += eye[i] * eye[i];
-        }
-        distance = std::sqrt(distance);
-        const bool sudden = orbit.shown_distance > 0.0f && distance < orbit.shown_distance * (1.0f - sudden_in_share);
-        const bool wait_a_frame = sudden && !orbit.sudden_in;
-        orbit.sudden_in = sudden;
-        if (wait_a_frame) {
-            if (distance > 0.0f) {
-                for (int i = 0; i < 3; i++) {
-                    write_float(rdram, camera, 0x2F8 + i * 4, look[i] + eye[i] * (orbit.shown_distance / distance));
-                }
-            }
-        } else if (orbit.shown_distance <= 0.0f || distance <= orbit.shown_distance) {
-            orbit.shown_distance = distance;
-        } else {
-            orbit.shown_distance += (distance - orbit.shown_distance) * (1.0f - std::exp(-seconds / ease_out_seconds));
-            if (distance > 0.0f) {
-                for (int i = 0; i < 3; i++) {
-                    write_float(rdram, camera, 0x2F8 + i * 4, look[i] + eye[i] * (orbit.shown_distance / distance));
-                }
-            }
-        }
-    } else {
+    if (!orbit.engaged) {
         orbit.shown_distance = 0.0f;
-        orbit.sudden_in = false;
     }
     static const bool trace = std::getenv("CONKER_CAM_TRACE") != nullptr;
     if (trace && orbit.engaged) {
@@ -987,7 +1087,6 @@ extern "C" void conker_mouse_camera(uint8_t* rdram, recomp_context* ctx) {
         orbit.side = 0.0f;
         orbit.aim = 0.0f;
         orbit.held = 0.0f;
-        orbit.held_seen = false;
         orbit.step_known = false;
         orbit.slope = 0.0f;
         orbit.shown_slope = 0.0f;
@@ -1027,6 +1126,8 @@ void conker::free_camera_write_history(const std::filesystem::path& path) {
     }
 }
 
+extern "C" volatile int rt64_conker_free_view;
+
 extern "C" void conker_mouse_camera_view(uint8_t* rdram, recomp_context* ctx) {
     if (conker::photo::view(rdram, ctx)) {
         return;
@@ -1057,25 +1158,50 @@ extern "C" void conker_mouse_camera_view(uint8_t* rdram, recomp_context* ctx) {
     if (!orbit.engaged) {
         return;
     }
-    // The game's collision has run by now (the eye at +0x2F8, copied to $sp+0xEC): where it held the eye nearer
-    // than the orbit placed it (an object the ball doesn't see), the orbit keeps to that distance (held_hold).
-    {
-        float placed = 0.0f, held = 0.0f;
+    if (orbit.engaged) {
+        rt64_conker_free_view = 4; // (RT64: what the eye is inside of isn't drawn)
+    }
+    // The game's collision has run by now (the eye at +0x2F8, copied to $sp+0xEC). Walls and floors are settled already, so
+    // what it still moved it for is an object the ball doesn't see (a crate pushed against it, Franky under him) or
+    // the height it likes to keep over the ground: the view follows that gliding, and only what lasts longer than a
+    // frame (issue #34: for one frame alone, a few times a second). Held nearer to Conker, the orbit keeps to that
+    // distance (held_hold).
+    if (orbit.placed_now) {
+        orbit.placed_now = false;
+        const gpr shown = ctx->r29 + 0xEC;
+        float push[3], placed = 0.0f, held = 0.0f, size = 0.0f, last_size = 0.0f;
         for (int i = 0; i < 3; i++) {
-            const float look = read_float(rdram, camera, 0x2BC + i * 4);
-            const float p = orbit.placed[i] - look, e = read_float(rdram, camera, 0x2F8 + i * 4) - look;
-            placed += p * p;
-            held += e * e;
+            const float look = read_float(rdram, camera, 0x2BC + i * 4), eye = read_float(rdram, camera, 0x2F8 + i * 4);
+            push[i] = orbit.through ? 0.0f : eye - orbit.placed[i];
+            placed += (orbit.placed[i] - look) * (orbit.placed[i] - look);
+            held += (eye - look) * (eye - look);
+            size += push[i] * push[i];
+            last_size += orbit.last_push[i] * orbit.last_push[i];
         }
         placed = std::sqrt(placed);
         held = std::sqrt(held);
-        // (Nearer than our own ease-out left it, that is: shown_distance, which eases back out after walls.)
-        const float ours = orbit.shown_distance > 0.0f ? std::min(placed, orbit.shown_distance) : placed;
-        if (held < ours - held_slack) {
+        const float* lasting = size <= last_size ? push : orbit.last_push;
+        if (!orbit.through && held < placed - held_slack && last_size > held_slack * held_slack) {
             orbit.held = held + held_margin;
             orbit.held_frames = held_hold;
-            orbit.held_seen = false;
         }
+        const double now = conker::testing::game_seconds();
+        const float seconds = (float)std::clamp(now - orbit.last_view, 0.0, 0.1);
+        orbit.last_view = now;
+        const float now_size = orbit.pushed[0] * orbit.pushed[0] + orbit.pushed[1] * orbit.pushed[1] + orbit.pushed[2] * orbit.pushed[2];
+        const float share = 1.0f - std::exp(-seconds / ((std::min(size, last_size) > now_size ? 0.12f : 0.35f) * std::clamp(200.0f / std::max(placed, 1.0f), 1.0f, 3.0f)));
+        for (int i = 0; i < 3; i++) {
+            orbit.pushed[i] += (lasting[i] - orbit.pushed[i]) * share;
+            write_float(rdram, shown, i * 4, orbit.placed[i] + orbit.pushed[i]);
+        }
+        std::memcpy(orbit.last_push, push, sizeof(push));
+    }
+    static const bool trace = std::getenv("CONKER_CAM_TRACE") != nullptr; // (testing: tools/testing/camera_steady.py)
+    if (trace && player == 0) {
+        const gpr sp = ctx->r29;
+        std::printf("[eye] %.3f %08X %.2f %.2f %.2f %.2f %.2f %.2f %.3f %.3f %.1f\n", conker::testing::game_seconds(), (uint32_t)MEM_W(0, (gpr)(int32_t)0x800BE9F0),
+            read_float(rdram, sp, 0xEC), read_float(rdram, sp, 0xF0), read_float(rdram, sp, 0xF4), read_float(rdram, sp, 0xE0), read_float(rdram, sp, 0xE4), read_float(rdram, sp, 0xE8),
+            orbit.yaw * 57.2958f, orbit.pitch * 57.2958f, orbit.reach);
     }
     if (orbit.aim <= 0.0f) {
         return;

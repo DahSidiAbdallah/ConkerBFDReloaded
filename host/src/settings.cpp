@@ -21,9 +21,10 @@
 #include "conker.hpp"
 
 extern "C" volatile int rt64_conker_smooth_shading; // RT64 (rt64_rsp.cpp, patches/rt64_conker.patch)
+extern volatile int conker_shadows_on, conker_sunlight_on; // sunlight.cpp: the settings
 extern volatile int conker_reflections_on; // photo_mode.cpp: the setting; where they're drawn is up to the place
 extern "C" volatile int rt64_conker_ambient_occlusion, rt64_conker_shadows, rt64_conker_glow, rt64_conker_reflections,
-    rt64_conker_depth_of_field, rt64_conker_motion_blur; // RT64 (rt64_conker_effects.cpp, patches/rt64_effects.patch)
+    rt64_conker_depth_of_field, rt64_conker_motion_blur, rt64_conker_grass, rt64_conker_round, rt64_conker_fur, rt64_conker_sharp_textures; // RT64 (rt64_conker_effects.cpp, patches/rt64_effects.patch)
 
 namespace {
     namespace gfx = recompui::config::graphics::options;
@@ -63,8 +64,13 @@ namespace {
         const std::string conker_detail = "conker_detail"; // (model_detail.cpp)
         const std::string ambient_occlusion = "ambient_occlusion";
         const std::string shadows = "shadows";
+        const std::string sunlight = "real_sunlight";
         const std::string glow = "light_glow";
         const std::string reflections = "reflections";
+        const std::string richer_world = "richer_world";
+        const std::string rounded_models = "rounded_models";
+        const std::string fur = "fur";
+        const std::string sharp_textures = "sharp_textures";
         const std::string depth_of_field = "depth_of_field";
         const std::string motion_blur = "motion_blur";
     }
@@ -117,7 +123,7 @@ namespace {
             "<br /><recomp-color primary>Smooth</recomp-color>: softly blended.",
             { { ScreenFilter::Sharp, "Sharp", "Sharp" }, { ScreenFilter::Smooth, "Smooth", "Smooth" } },
             ScreenFilter::Sharp);
-        graphics.add_enum_option(extra::shading, "Shading",
+        graphics.add_enum_option(extra::shading, "Shading (experimental)",
             "How torches, lamps and fires light the world."
             "<br /><recomp-color primary>Original</recomp-color>: worked out at the corners of each triangle, as on the N64, so pools of light look "
             "blotchy and angular."
@@ -127,22 +133,37 @@ namespace {
         // Drawn over the finished 3D picture (rt64_conker_effects.cpp): never the HUD or the menus, and not in split screen.
         struct Effect { const std::string& id; const char* name; const char* description; volatile int* on; };
         static const Effect effects[] = {
-            { extra::shadows, "Shadows",
-                "Characters and things cast soft shadows on what's around them, in place of the game's own simple one for Conker."
-                "<br /><br />The N64 game doesn't have this. Not used in split screen.", &rt64_conker_shadows },
-            { extra::ambient_occlusion, "Ambient Occlusion",
-                "Softly darkens corners, creases and where things meet the ground, for more depth."
+            { extra::richer_world, "Richer World (experimental)",
+                "Walls and floors get depth, grass grows, clouds drift and dust floats in the air."
+                "<br /><br />The N64 game doesn't have this. Not used in split screen.", &rt64_conker_grass },
+            { extra::rounded_models, "Rounded Models (experimental)",
+                "Conker, the other characters and objects are round where the N64 could only draw flat pieces, and the small bees are 3D."
+                "<br /><br />The N64 game doesn't have this.", &rt64_conker_round },
+            { extra::fur, "Fur (experimental)",
+                "Conker and the furry characters he meets have coats of real hairs, in their own colours."
+                "<br /><br />The N64 game doesn't have this. Not used in split screen.", &rt64_conker_fur },
+            { extra::sharp_textures, "Sharper Textures (experimental)",
+                "The game's own textures are redrawn with clean outlines as they load. A texture pack you've added goes first."
+                "<br /><br />The N64 game doesn't have this.", &rt64_conker_sharp_textures },
+            { extra::shadows, "Shadows (experimental)",
+                "Lamps, fires and the sun light what they can reach, and everything in their way casts a shadow."
+                "<br /><br />The N64 game doesn't have this. Not used in split screen.", &conker_shadows_on },
+            { extra::sunlight, "Real Sunlight (experimental)",
+                "Places outdoors are lit by one sun: gold where it shines, cool in the shade, with long soft shadows and light in the air. The big outdoor places get skies with 3D clouds, and Windy also gets clear water, birds and butterflies."
+                "<br /><br />The N64 game doesn't have this. Not used in split screen.", &conker_sunlight_on },
+            { extra::ambient_occlusion, "Ambient Occlusion (experimental)",
+                "Softly darkens corners and creases, and lets light bounce off bright things onto what's near them."
                 "<br /><br />The N64 game doesn't have this. Not used in split screen.", &rt64_conker_ambient_occlusion },
-            { extra::reflections, "Reflections",
+            { extra::reflections, "Reflections (experimental)",
                 "Water and shiny metal reflect the world around them."
                 "<br /><br />The N64 game doesn't have this. Not used in split screen.", &conker_reflections_on },
-            { extra::glow, "Light Glow",
-                "Fire, lamps and other bright things glow, and light up what's near them in their own colour."
+            { extra::glow, "Light Glow (experimental)",
+                "Fire, lamps and other bright things glow, and light up what's near them. With Shadows on, the air around lamps glows too."
                 "<br /><br />The N64 game doesn't have this. Not used in split screen.", &rt64_conker_glow },
-            { extra::depth_of_field, "Depth of Field",
+            { extra::depth_of_field, "Depth of Field (experimental)",
                 "What's far behind Conker, or right in front of the camera, goes softly out of focus, as in a film."
                 "<br /><br />The N64 game doesn't have this. Not used in split screen.", &rt64_conker_depth_of_field },
-            { extra::motion_blur, "Motion Blur",
+            { extra::motion_blur, "Motion Blur (experimental)",
                 "The world blurs a little as the camera moves quickly. Conker stays sharp."
                 "<br /><br />The N64 game doesn't have this. Not used in split screen.", &rt64_conker_motion_blur },
         };
@@ -219,6 +240,11 @@ namespace {
                 { Tab::Graphics, extra::shadows, 0u, 1u },
                 { Tab::Graphics, extra::ambient_occlusion, 0u, 1u },
                 { Tab::Graphics, extra::reflections, 0u, 1u },
+                { Tab::Graphics, extra::richer_world, 0u, std::nullopt },
+                { Tab::Graphics, extra::rounded_models, 0u, std::nullopt },
+                { Tab::Graphics, extra::fur, 0u, std::nullopt },
+                { Tab::Graphics, extra::sunlight, 0u, std::nullopt },
+                { Tab::Graphics, extra::sharp_textures, 0u, std::nullopt },
                 { Tab::Graphics, extra::glow, 0u, 1u },
                 { Tab::Graphics, extra::depth_of_field, 0u, 1u },
                 { Tab::Graphics, extra::motion_blur, 0u, 1u },
@@ -417,12 +443,12 @@ namespace {
                     *target = std::get<bool>(cur);
                 });
         };
-        add_bool("skip_any_cutscene", "Skip Any Cutscene",
+        add_bool("skip_any_cutscene", "Skip Any Cutscene (experimental)",
             "<recomp-color primary>Hold L</recomp-color> to skip any cutscene, even the first time you see it and the ones the original never "
             "lets you skip, like the opening. \"Hold to Skip\" shows in the corner with a ring that fills while you "
             "hold, so a quick press never skips by accident.", false, &skip_cutscene_on);
-        add_bool("photo_mode", "Photo Mode",
-            "<recomp-color primary>Experimental.</recomp-color> Press <recomp-color primary>P</recomp-color> (or hold <recomp-color primary>L</recomp-color> and press "
+        add_bool("photo_mode", "Photo Mode (experimental)",
+            "Press <recomp-color primary>P</recomp-color> (or hold <recomp-color primary>L</recomp-color> and press "
             "<recomp-color primary>D-pad Down</recomp-color>) while playing to freeze the game and take pictures. The HUD hides and "
             "the camera is yours:"
             "<br /><recomp-color primary>Right stick / mouse</recomp-color>: turn around the scene."
@@ -483,7 +509,7 @@ namespace {
             false, &toggle_r_on);
         add_bool("toggle_crouch", "Toggle Crouch",
             "<recomp-color primary>Press Z</recomp-color> once to crouch and again to stand up, instead of holding it down.", false, &toggle_z_on);
-        accessibility.add_enum_option("walk_button", "Walk Button",
+        accessibility.add_enum_option("walk_button", "Walk Button (experimental)",
             "Makes Conker <recomp-color primary>walk</recomp-color> instead of run, with his own walking animation, for tight spots and narrow "
             "ledges. You still steer with the stick, and pushing it less goes slower still. L isn't used during play."
             "<br /><recomp-color primary>Off</recomp-color>: as in the original (a gentle push on the stick also walks)."
@@ -498,7 +524,7 @@ namespace {
             "Underwater, <recomp-color primary>pushing up swims up</recomp-color> and pushing down swims down (on a controller or the keyboard). "
             "In the original, swimming underwater steers like a plane: pushing up dives. Swimming on the surface isn't affected.",
             false, &invert_swimming_on);
-        accessibility.add_enum_option("longer_breath", "Longer Breath",
+        accessibility.add_enum_option("longer_breath", "Longer Breath (experimental)",
             "How long Conker can stay <recomp-color primary>underwater</recomp-color> before he starts running out of air. His face in the "
             "bubble, the gasps and the warnings all follow it."
             "<br /><recomp-color primary>Original</recomp-color>: as in the original (about 40 seconds)."
@@ -514,7 +540,7 @@ namespace {
             "green when full, then yellow, orange and red. It follows Longer Breath.",
             false, &air_meter_on);
         // Help getting around.
-        add_bool("ledge_grab", "Ledge Grab",
+        add_bool("ledge_grab", "Ledge Grab (experimental)",
             "When Conker <recomp-color primary>walks off</recomp-color> anything high (a platform, a table, a box), he catches the edge and hangs on "
             "instead of falling, as he does on some beams in the original. Coming down from a <recomp-color primary>jump</recomp-color> just short of a "
             "ledge, he catches it too. Small steps and jumping away from an edge work as normal."
@@ -523,7 +549,7 @@ namespace {
             "<br /><recomp-color primary>Push toward the edge</recomp-color>: hop up."
             "<br />Press <recomp-color primary>B</recomp-color> or <recomp-color primary>push away</recomp-color>: let go.",
             false, &ledge_grab_on);
-        add_bool("longer_tail_spin", "Longer Tail Spin",
+        add_bool("longer_tail_spin", "Longer Tail Spin (experimental)",
             "Conker's <recomp-color primary>tail spin</recomp-color> (press A again in the air) floats higher and glides down more slowly, so he "
             "stays up about a third longer. Off matches the original; on lets you reach a little further than the "
             "levels were made for.",
@@ -600,7 +626,7 @@ namespace {
                 free_camera_carried = FreeCamera::StickAndMouse;
             }
         }
-        general.add_enum_option("free_camera", "Free Camera",
+        general.add_enum_option("free_camera", "Free Camera (experimental)",
             "Turn the camera freely around Conker. It stays where you leave it and keeps Conker in view, coming "
             "in toward him instead of going through walls, posts and the floor; the <recomp-color primary>scroll wheel</recomp-color> zooms."
             "<br /><br /><recomp-color primary>Off</recomp-color>: the game's own camera."

@@ -125,6 +125,7 @@ namespace {
     constexpr uint32_t rt64_enable_extended = (0x1u << 28) | 0x64;
     constexpr uint32_t g_ex_setrectaspect = (0x64u << 24) | 0x000033;
     constexpr uint32_t g_ex_aspect_auto = 0x0, g_ex_aspect_stretch = 0x1, g_ex_aspect_zoom = 0x3;
+    constexpr uint32_t g_ex_aspect_kept = 0x4; // and this: RT64 may show the picture it kept with its effects instead (rt64_effects.patch)
     // Our display lists: past the game's 8 MB, where RT64 still reads (it masks addresses to 16
     // MB), after widescreen.cpp's ring (0x00F00000, 64 KB). A ring: RT64 has long finished with one
     // by the time it comes round.
@@ -184,7 +185,7 @@ extern "C" bool conker_pause_background_redraw(uint8_t* rdram, gpr start, gpr en
     gpr dl = (gpr)(int32_t)(0x80000000u | ours);
 
     put(rdram, dl, rt64_hook, rt64_enable_extended);
-    put(rdram, dl, g_ex_setrectaspect, aspect);
+    put(rdram, dl, g_ex_setrectaspect, aspect | (paused ? g_ex_aspect_kept : 0));
     // The game's setup up to its G_SETTIMG, smoothed (G_TF_BILERP) instead of point sampled.
     for (gpr cmd = start; cmd <= settimg; cmd += 8) {
         uint32_t w0 = (uint32_t)MEM_W(0, cmd);
