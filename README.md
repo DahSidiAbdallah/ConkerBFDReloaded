@@ -108,14 +108,14 @@ If the game crashes on startup, update your graphics drivers first.
 The flake installs the released Linux build (`x86_64-linux` only). You still need your own ROM. To try it without installing:
 
 ```console
-nix run github:sdellysse/ConkerBFDReloaded
+nix run github:DahSidiAbdallah/ConkerBFDReloaded
 ```
 
 To install it, add the input to your NixOS flake:
 
 ```nix
 inputs.conkerbfdreloaded = {
-  url = "github:sdellysse/ConkerBFDReloaded";
+  url = "github:DahSidiAbdallah/ConkerBFDReloaded";
   inputs.nixpkgs.follows = "nixpkgs";
 };
 ```
