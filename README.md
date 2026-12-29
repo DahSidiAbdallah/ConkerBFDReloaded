@@ -103,6 +103,33 @@ Then:
 
 If the game crashes on startup, update your graphics drivers first.
 
+### NixOS
+
+The flake installs the released Linux build (`x86_64-linux` only). You still need your own ROM. To try it without installing:
+
+```console
+nix run github:sdellysse/ConkerBFDReloaded
+```
+
+To install it, add the input to your NixOS flake:
+
+```nix
+inputs.conkerbfdreloaded = {
+  url = "github:sdellysse/ConkerBFDReloaded";
+  inputs.nixpkgs.follows = "nixpkgs";
+};
+```
+
+Then add the package in a module that receives `inputs`:
+
+```nix
+environment.systemPackages = [
+  inputs.conkerbfdreloaded.packages.${pkgs.stdenv.hostPlatform.system}.default
+];
+```
+
+Start it from the app menu or with `conkerbfdreloaded`. With `--rom`, give the ROM's full path.
+
 ## HD Icons Texture Pack
 
 An optional pack for the English version that sharpens the 2D HUD, pause screen, menu buttons, titles, bar signs and chapter names. Built from [GameBeast92's 4K Ultimate Texture Pack](https://github.com/GameBeast92/Conker-s-Bad-Fur-Day-4k-Ultimate-Texture-Pack) (modified under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/)) with original colours and shapes restored.
