@@ -74,7 +74,7 @@ Built on [CBFD-Recompiled](https://github.com/sciaschi/CBFD-Recompiled) by Sean 
 
 **Mods, Texture Packs & Translations**
 - RT64 texture packs (`.rtz`) and N64Recomp mods (`.nrm`) via the Mods menu, toggleable while playing
-- Support for ROM hacks that keep the game's code: Original, Uncensored, French, German and Russian (pickable in the launcher)
+- Support for ROM hacks that keep the game's code: Original, Uncensored, French, German, Russian and Brazilian Portuguese *(experimental)* (pickable in the launcher)
 
 ### Classic or Modern
 
@@ -144,7 +144,7 @@ The French translation by **Corrigo** (text) and **Djipi** (graphics) works with
 2. Pick the patched ROM with **ROM** in the launcher (it will show **ROM: French**).
 3. Install `ConkerBFDReloaded-HD-Icons-French` instead of HD Icons.
 
-German works the same way with the [ConkerDeutschMod](https://github.com/niehoff90/ConkerDeutschMod) patch. No ROMs or patched ROMs are shared here.
+German works the same way with the [ConkerDeutschMod](https://github.com/niehoff90/ConkerDeutschMod) patch, and so does the Brazilian Portuguese translation (experimental) by **João13**, **Mumm-Ra** and **By FTR**. No ROMs or patched ROMs are shared here.
 
 ## FAQ
 
@@ -161,7 +161,7 @@ German works the same way with the [ConkerDeutschMod](https://github.com/niehoff
 - **Uncensored ROM:** a few lines remain bleeped (in the hack itself). In Bat's Tower (cog) and It's War (Sergeant on the beach), lip-sync data is missing and a couple of lines stop early. The original ROM is unaffected.
 - **Photo Mode** (experimental): freezing mid-yo-yo can leave an orange string behind, and some hats/items sit oddly in certain poses.
 - **Light Glow:** lava only lights its surroundings in the lava arena so far.
-- **Still being tested:** Linux on real hardware, frame rates above 60, rumble, gyro, multiplayer, Face Where the Camera Looks with the shotgun, and the German and Russian translations.
+- **Still being tested:** Linux on real hardware, frame rates above 60, rumble, gyro, multiplayer, Face Where the Camera Looks with the shotgun, and the German, Russian and Brazilian Portuguese translations.
 
 Found a bug? Please [open an issue](https://github.com/DahSidiAbdallah/ConkerBFDReloaded/issues) with what you were doing and a screenshot if possible. For ideas and feedback, head to [Discussions](https://github.com/DahSidiAbdallah/ConkerBFDReloaded/discussions).
 

@@ -611,6 +611,8 @@ namespace {
     constexpr uint64_t uncensored_rom_hash = 0xAC445026C8F77A94ULL; // the uncensored speech hack
     constexpr uint64_t german_rom_hash = 0xFA76F05BA7E6D7D9ULL; // the German translation (ConkerDeutschMod 0.2.0)
     constexpr uint64_t russian_rom_hash = 0xB97E9AFFEA6ED925ULL; // the Russian fan translation (as CBFD-Recompiled lists it)
+    // The Brazilian Portuguese translation by João13, Mumm-Ra and By FTR (1.0.1), and its uncensored version (#19)
+    constexpr uint64_t portuguese_rom_hash = 0x140A66314ED14EE4ULL, portuguese_uncensored_rom_hash = 0x02D824D676A58D29ULL;
 
     std::string rom_title(const std::filesystem::path& path) {
         std::ifstream file(path, std::ios::binary);
@@ -620,7 +622,8 @@ namespace {
         }
         const uint64_t hash = XXH3_64bits(rom.data(), rom.size());
         return hash == conker::us_rom_hash ? "ROM: Original" : hash == uncensored_rom_hash ? "ROM: Uncensored" :
-            hash == conker::french_rom_hash ? "ROM: French" : hash == german_rom_hash ? "ROM: German" : hash == russian_rom_hash ? "ROM: Russian" : "ROM: Modified";
+            hash == conker::french_rom_hash ? "ROM: French" : hash == german_rom_hash ? "ROM: German" : hash == russian_rom_hash ? "ROM: Russian" :
+            hash == portuguese_rom_hash ? "ROM: Portuguese" : hash == portuguese_uncensored_rom_hash ? "ROM: Portuguese Uncensored" : "ROM: Modified";
     }
 
     std::filesystem::path stored_rom_path(const std::u8string& game_id) {

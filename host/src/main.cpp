@@ -207,7 +207,7 @@ namespace {
     }
 
     // The US ROM, or a ROM hack of it that leaves the game's code alone: the uncensored speech, and
-    // translations (French, German...), which change its text, voices, textures and other data.
+    // translations (French, German, Portuguese...), which change its text, voices, textures and other data.
     //
     // The code is compared as it runs, not as the ROM stores it (as CBFD-Recompiled V0.1.6 does,
     // MIT): .init as it is, .game's code unpacked (it's compressed in the ROM with Rare's "rzip": a
@@ -228,7 +228,17 @@ namespace {
             return false;
         }
         if (mz_crc32(MZ_CRC32_INIT, rom.data() + init_start, init_end - init_start) != us_init_crc) {
-            return false;
+            // The Brazilian Portuguese translation shows a boot screen of its own first: the entry point jumps to a
+            // loader written over a debug message. Neither is ever run here (CBFD-Recompiled, MIT), so .init is
+            // compared again with those two left out.
+            constexpr size_t entry_start = 0x1000, entry_end = 0x1010, loader_start = 0x2C6B0, loader_end = 0x2C700;
+            constexpr uint32_t us_init_crc_without_boot_screen = 0xE6DD4A19;
+            mz_ulong crc = mz_crc32(MZ_CRC32_INIT, rom.data() + init_start, entry_start - init_start);
+            crc = mz_crc32(crc, rom.data() + entry_end, loader_start - entry_end);
+            crc = mz_crc32(crc, rom.data() + loader_end, init_end - loader_end);
+            if (crc != us_init_crc_without_boot_screen) {
+                return false;
+            }
         }
         auto word = [&rom](size_t offset) {
             return (uint32_t(rom[offset]) << 24) | (uint32_t(rom[offset + 1]) << 16) | (uint32_t(rom[offset + 2]) << 8) | rom[offset + 3];
