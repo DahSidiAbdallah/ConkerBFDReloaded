@@ -278,6 +278,9 @@ namespace conker {
     }
 
     // christmas.cpp: the bar's decorations and hats, and the snow on its words and on the opening's Rareware sign.
+    // scene_fixes.cpp: once a frame, before anything of it is drawn.
+    void scene_frame(uint8_t* rdram);
+
     namespace christmas {
         // Makes its models now (before a save state is loaded: they are outside of what it holds, and its drawing may use them).
         void prepare(uint8_t* rdram);

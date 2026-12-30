@@ -119,6 +119,43 @@ extern "C" void conker_scene_projection(uint8_t* rdram, recomp_context* ctx) {
     }
 }
 
+// Issue #47: Gregg throws his megaphone away in a straight line, and it stops in the air just past the side of the 4:3
+// picture, where a wide one still shows it. There it goes on, a step a frame as before, until it's well out of view.
+void conker::scene_frame(uint8_t* rdram) {
+    constexpr uint32_t gregg_scene = 0x22, place = 0x800CC2D0 + 2 * 0x32C + 0x14; // the scene's object 2
+    constexpr float stops_at[3] = { -181.0f, 100.0f, 634.0f }, step[3] = { -5.25f, 3.25f, 13.4f }; // (a step takes 2 of the timer)
+    constexpr int32_t longest = 150;
+    static int32_t stopped = -1;
+    static float left_at[3] = {};
+    if ((uint32_t)MEM_W(0, current_room) != gregg_scene || widescreen_ratio() <= 1.0f) {
+        stopped = -1;
+        return;
+    }
+    float now[3];
+    for (int i = 0; i < 3; i++) {
+        const int32_t bits = MEM_W(i * 4, (gpr)(int32_t)place);
+        std::memcpy(&now[i], &bits, sizeof(bits));
+    }
+    const int32_t time = MEM_W(0, (int32_t)0x800E0A90);
+    const bool there = std::equal(now, now + 3, stops_at);
+    if (there && stopped < 0) {
+        stopped = time;
+    }
+    else if (!there && !std::equal(now, now + 3, left_at)) {
+        stopped = -1; // the scene has moved it itself, or it's something else now
+    }
+    if (stopped < 0) {
+        return;
+    }
+    const float steps = (float)std::clamp(time - stopped, 0, longest) * 0.5f;
+    for (int i = 0; i < 3; i++) {
+        left_at[i] = stops_at[i] + step[i] * steps;
+        int32_t bits;
+        std::memcpy(&bits, &left_at[i], sizeof(bits));
+        MEM_W(i * 4, (gpr)(int32_t)place) = bits;
+    }
+}
+
 extern "C" volatile int rt64_conker_open_scissor_border; // RT64 (rt64_rdp.cpp, patches/rt64_conker.patch)
 
 // In place of widescreen.cpp's hooks of the same names (without "scene_"). The first also tells

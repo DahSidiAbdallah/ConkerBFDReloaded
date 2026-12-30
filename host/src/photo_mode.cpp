@@ -1238,6 +1238,7 @@ bool conker::photo::view(uint8_t* rdram, recomp_context* ctx) {
         conker::sunlight::steps(rdram, where);
     }
     const gpr eye = ctx->r29 + 0xEC, look = ctx->r29 + 0xE0;
+    conker::scene_frame(rdram);
     conker::christmas::new_frame();
     if (!is_open) {
         for (int i = 0; i < 3; i++) {
