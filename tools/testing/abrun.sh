@@ -41,6 +41,10 @@ cfg, changes = sys.argv[1], sys.argv[2].split()
 # Classic and Modern set their own settings at start-up, over the ones changed here: Custom keeps them.
 if changes and not any(c.startswith('conker:experience=') for c in changes):
     changes = ['conker:experience=Custom'] + changes
+# Always a window, which run_host.bat keeps off the screen: Fullscreen (maybe the player's own setting) would take the screen over.
+import os
+if not os.path.exists('/mnt/c/ConkerRecompWin/show_window.flag'):
+    changes = [c for c in changes if not c.startswith('graphics:wm_option=')] + ['graphics:wm_option=Windowed']
 for c in changes:
     if c.startswith('seqps='):
         open('/mnt/c/ConkerRecompWin/music_seqps.txt', 'w').write(c[6:]); continue

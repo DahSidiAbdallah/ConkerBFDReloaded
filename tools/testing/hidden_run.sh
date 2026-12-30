@@ -10,4 +10,4 @@ rm -f $W/host_run.log; out=$(mktemp); setsid bash tools/testing/abrun.sh "$@" > 
 trap 'trap "" TERM INT; kill -TERM $p 2>/dev/null; pkill -TERM -P $p; while kill -0 $p 2>/dev/null; do sleep 0.2; done; echo STOPPED EARLY; exit 143' TERM INT
 while kill -0 $p 2>/dev/null; do
   if grep -aq "RtlUserThreadStart\|\[host\] exception" $W/host_run.log 2>/dev/null; then echo CRASHED; taskkill.exe /F /IM ConkerBFDReloaded.exe >/dev/null 2>&1; pkill -s $p -f snap.ps1; break; fi; sleep 1; done
-wait $p; tail -3 $out; rm -f $out
+wait $p; [ -f $W/snaps/on_screen.txt ] && { rm -f $W/snaps/on_screen.txt; echo "STOPPED: the window was on the screen"; }; tail -3 $out; rm -f $out
