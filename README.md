@@ -1,266 +1,178 @@
-<p align="center"><img src="docs/logo.png" alt="Conker's Bad Fur Day: Reloaded" width="100%"></p>
+<p align="center"><img src="docs/logo.png" width="420" alt="Conker's Bad Fur Day: Reloaded"></p>
+<p align="center"><a href="https://recomplauncher.com/game/conkerbfdreloaded"><picture><source media="(prefers-color-scheme: dark)" srcset="https://recomplauncher.com/assets/press/launcher/badge-light.svg"><img alt="Get it on RecompLauncher" src="https://recomplauncher.com/assets/press/launcher/badge-dark.svg" height="48"></picture></a>
+&nbsp;
+<a href="https://quiverlauncher.com/apps/conker-s-bad-fur-day-conkerbfdreloaded"><img alt="Available on Quiver" src="https://quiverlauncher.com/badges/available-on-quiver.png" height="48"></a></p>
 
-# Conker's Bad Fur Day: Reloaded
+<h1 align="center">Conker's Bad Fur Day: Reloaded</h1>
 
-Conker's Bad Fur Day: Reloaded is a native PC port of Conker's Bad Fur Day for Windows and Linux. The N64
-game is **statically recompiled** with [N64: Recompiled](https://github.com/N64Recomp/N64Recomp) and drawn
-with [RT64](https://github.com/rt64/rt64), so it runs at full speed with widescreen, high frame rates and
-mouse, keyboard and controller support. A **Classic** mode keeps it as close to the N64 as possible, and a
-**Modern** mode turns on everything new.
 
-### [Download the latest release here](../../releases/latest)
+<p align="center"><b>A native PC port of Conker's Bad Fur Day for Windows, Linux and Steam Deck. Runs natively, without an emulator.</b></p>
 
-### **This repository and its releases do not contain game assets. You need your own US ROM of the game.**
+<p align="center">
+<a href="https://conkerbfdreloaded.dahmedvall95.workers.dev"><b>Website</b></a> |
+<a href="https://github.com/DahSidiAbdallah/ConkerBFDReloaded/releases/latest"><b>Download</b></a> |
+<a href="https://github.com/DahSidiAbdallah/ConkerBFDReloaded/discussions"><b>Discussions</b></a> |
+<a href="#features">Features</a> |
+<a href="#install">Install and play</a> |
+<a href="#hd-icons-texture-pack">HD Icons</a> |
+<a href="#faq">FAQ</a> |
+<a href="#known-issues">Help</a> |
+<a href="#building">Building</a> |
+<a href="#credits">License + Credits</a>
+</p>
 
-## Table of Contents
-* [Getting Started](#getting-started)
-* [System Requirements](#system-requirements)
-* [Features](#features)
-  * [Classic or Modern](#classic-or-modern)
-  * [Widescreen With No Black Bars](#widescreen-with-no-black-bars)
-  * [High Frame Rate](#high-frame-rate)
-  * [Free Camera (experimental)](#free-camera-experimental)
-  * [Twin-Stick Aiming (experimental)](#twin-stick-aiming-experimental)
-  * [Mouse, Keyboard and Gyro](#mouse-keyboard-and-gyro)
-  * [Aiming Crosshair](#aiming-crosshair)
-  * [Graphics Effects (experimental)](#graphics-effects-experimental)
-  * [Hold to Skip Cutscenes (experimental)](#hold-to-skip-cutscenes-experimental)
-  * [Photo Mode (experimental)](#photo-mode-experimental)
-  * [Quality of Life](#quality-of-life)
-  * [Accessibility](#accessibility)
-  * [Accurate Graphics](#accurate-graphics)
-  * [Translations and ROM Hacks](#translations-and-rom-hacks)
-  * [Mods and Texture Packs](#mods-and-texture-packs)
-  * [Controllers and Multiplayer](#controllers-and-multiplayer)
-  * [Linux and Steam Deck](#linux-and-steam-deck)
-* [HD Icons Texture Pack](#hd-icons-texture-pack)
-* [Playing in French](#playing-in-french)
-* [FAQ](#faq)
-* [Known Issues](#known-issues)
-* [Building](#building)
-* [Credits](#credits)
-* [License](#license)
+Conker's Bad Fur Day: Reloaded is an unofficial native PC port of **Conker's Bad Fur Day**, the 2001 Nintendo 64 game. The game's code is **statically recompiled** with [N64: Recompiled](https://github.com/N64Recomp/N64Recomp) and drawn with [RT64](https://github.com/rt64/rt64), so it runs at full speed with widescreen, high frame rates, and mouse, keyboard and controller support.
 
-## Getting Started
-1. Download the `Windows.zip` or the `Linux.tar.gz` from the [Releases](../../releases) page.
-2. Unzip it anywhere and run `ConkerBFDReloaded` (`.exe` on Windows).
-3. Pick your ROM the first time. It's remembered after that.
-4. In the settings, go to the **Conker** tab and choose **Classic** or **Modern**.
+**Prefer the original?** Set the switch on the **Conker** tab to **Classic**: 4:3, 30 fps, and the N64 game's own camera, lighting and controls—just at a higher resolution. **Modern** turns on everything new, and **Custom** lets you choose each option yourself.
 
-The ROM is the US version: `Conker's Bad Fur Day (USA).z64`, SHA-1 `4cbadd3c4e0729dec46af64ad018050eada4f47a`.
+Built on [CBFD-Recompiled](https://github.com/sciaschi/CBFD-Recompiled) by Sean Ciaschi.
 
-## System Requirements
-* **Windows:** Windows 10 or 11, 64-bit, and a graphics card with DirectX 12 or Vulkan.
-* **Linux:** a 64-bit distro with glibc 2.35 or newer (Ubuntu 22.04+, Fedora 36+, Debian 12+), a Vulkan
-  driver, and SDL2, GTK 3 and FreeType (most desktops have them already).
+> [!IMPORTANT]
+> This repository and its releases **do not include any game files**. You need your own copy of the US ROM: `Conker's Bad Fur Day (USA).z64` (SHA-1 `4cbadd3c4e0729dec46af64ad018050eada4f47a`).
 
-If the game crashes on startup, update your graphics drivers first.
+> [!NOTE]
+> Several features—including the free camera, twin-stick aiming, Photo Mode, Hold to Skip and the new graphics effects—are experimental and can be turned on or off individually.
 
 ## Features
 
-#### Classic or Modern
-One switch on the Conker tab. **Classic** is the N64: 4:3, 30 fps, the game's own camera, lighting and
-controls, only at a higher resolution. **Modern** turns on widescreen, the display's frame rate, smooth
-textures and shading, the free camera, twin-stick aiming, the crosshair, Skip Intro, Hold to Skip, Ledge Grab,
-the Longer Tail Spin, the air meter and keyboard button prompts. Pick **Custom** to choose everything yourself.
+### What Reloaded adds
 
-#### Widescreen With No Black Bars
-Gameplay, menus, the pause screen and the cutscenes fill the screen edge to edge. Where a shot was framed for
-4:3, the camera is moved so nothing important gets cut off, and screen effects like the circle wipe and the
-eyelids waking up in It's War reach the edges too.
+**Picture & Widescreen**
+- Widescreen with no black bars across gameplay, menus, the pause screen, cutscenes and screen effects (like the circle wipe and eyelids in It's War)
+- Cameras adjusted in 4:3-framed shots so nothing important gets cut off
+- High frame rates up to your display's refresh rate, while keeping game logic at 30 fps so Conker handles identically
+- Accurate lighting checked scene by scene against an N64 emulator, restored shiny reflections (Rareware gold logo, bottles in the bar), seamless menus and optional smooth per-pixel shading
 
-#### High Frame Rate
-Play at your display's refresh rate or at the original 30 fps. The game still runs its logic at 30 fps, so
-Conker handles exactly as he always did.
+**Camera & Controls**
+- Free camera (experimental): right stick or mouse, stays where you point it, avoids walls/floors, smooth or direct turning response, and near/middle/far zoom (right-stick click or mouse wheel)
+- Twin-stick aiming (experimental): Swap Sticks, Move While Shooting (shotgun), Face Where the Camera Looks, and optional Lock-On
+- Aiming crosshair for straight-shooting guns (dot, cross or circle, customizable colour)
+- Mouse aiming and camera, gyro aiming on supported controllers, bindable mouse buttons, and dynamic keyboard button prompts in speech bubbles and menus
+- Built-in support for N64 controllers and adapters (raphnet, Mayflash, Hyperkin, Switch Online N64, 8BitDo 64), rumble, and multiple controllers for multiplayer
 
-#### Free Camera (experimental)
-Turn the camera with the right stick or the mouse, and it stays where you put it. It doesn't go through walls,
-posts or the floor: it comes in where there's no room and glides back out, holds still next to moving objects,
-and stays above ground that rises behind Conker. It tilts a little with slopes, and tilting down past Conker looks
-up. Click the right stick to switch between near, middle and far, or use the mouse wheel. **Camera: Turning
-Response** picks whether the stick's turning eases in and out (Smooth) or follows the stick at once (Direct).
+**Graphics Effects (experimental)**
+- **Richer World:** depth in walls and floors, grass, drifting clouds and dust in the air *(off by default)*
+- **Rounded Models:** rounder characters and objects where the N64 had flat pieces *(off by default; works in split screen)*
+- **Fur:** real hairs on Conker and furry characters *(off by default)*
+- **Sharper Textures:** the game's own textures redrawn with clean outlines *(off by default; works in split screen)*
+- **Real Sunlight:** one sun outdoors with 3D cloud skies in the big outdoor areas *(off by default)*
+- **Shadows, Ambient Occlusion, Reflections, Light Glow, Depth of Field and Motion Blur** *(on in Modern)*
 
-#### Twin-Stick Aiming (experimental)
-* **Swap Sticks:** while aiming, the right stick aims and the left stick moves.
-* **Move While Shooting:** with the shotgun, Conker keeps walking as he fires.
-* **Face Where the Camera Looks:** pressing R aims the way the free camera looks, not the way Conker faces.
-* **Lock-On** can be turned off if you'd rather aim yourself.
+**Quality of Life & Extras**
+- **Hold to Skip Cutscenes** (experimental): hold L on any cutscene, even the first time, with a fill ring so you don't skip by accident
+- **Skip Intro:** go straight to the bar menu
+- **Photo Mode** (experimental): press **P** (or hold **L** + **D-pad Down**) to freeze the game, move the camera, pose Conker, change his face, swap hats/items, and add lens, tilt, filter and vignette effects. Saves full-size pictures to your `Photos` folder
+- Autosave icon while saving, **Show Cash** HUD option, separate Music / SFX / Speech volumes, **Conker's Detail** (always highest-LOD model), pause on alt-tab
+- **Launcher Poster:** pick from 10 designs or random each start
+- **Christmas theme:** active Dec 18–Jan 3, all year, or off
 
-#### Mouse, Keyboard and Gyro
-Mouse aiming and camera, gyro aiming on supported controllers, bindable mouse buttons, and button prompts in the
-speech bubbles and menus that show your keys when you play with the keyboard.
+**Accessibility**
+- Toggle instead of hold for R-Look and crouch, walk with L (hold or toggle)
+- **Ledge Grab** when walking off ledges or coming up short on a jump
+- Invert swimming, longer breath with an underwater air meter, longer tail spin, health always on screen
+- Option to turn off motion blur and drunken sway
 
-#### Aiming Crosshair
-A crosshair in the middle of the screen when Conker aims a gun that shoots straight (the shotgun, the magnum), and
-none for thrown things, which fly in an arc. Pick a dot, a cross or a circle, and its colour. The sniper scope keeps
-its own crosshair.
+**Mods, Texture Packs & Translations**
+- RT64 texture packs (`.rtz`) and N64Recomp mods (`.nrm`) via the Mods menu, toggleable while playing
+- Support for ROM hacks that keep the game's code: Original, Uncensored, French, German and Russian (pickable in the launcher)
 
-#### Graphics Effects (experimental)
-All of these are experimental:
+### Classic or Modern
 
-* **Richer World:** walls and floors with depth, grass, drifting clouds and dust in the air.
-* **Rounded Models:** round characters and objects where the N64 had flat pieces.
-* **Fur:** real hairs on Conker and the furry characters he meets.
-* **Sharper Textures:** the game's own textures, redrawn with clean outlines.
-* **Shadows:** lamps, fires and the sun cast them.
-* **Real Sunlight:** one sun for the places outdoors, and skies with 3D clouds in the big outdoor areas.
-* **Ambient Occlusion, Reflections, Light Glow, Depth of Field and Motion Blur.**
+One switch on the **Conker** tab:
+- **Classic** stays faithful to the N64 (4:3, 30 fps, original camera, lighting and controls, only at a higher resolution).
+- **Modern** enables widescreen, display refresh rate, smooth textures/shading, free camera, twin-stick aiming, crosshair, Skip Intro, Hold to Skip, Ledge Grab, Longer Tail Spin, air meter and keyboard prompts.
+- **Custom** is every switch your own way. Changing one that Classic or Modern decides switches to Custom by itself.
 
-Each has its own switch on the Graphics tab (changing one switches Experience to Custom by itself). Richer World, Rounded Models, Fur,
-Sharper Textures and Real Sunlight are off until you turn them on; the others are on in Modern. Rounded Models and Sharper
-Textures also work in split screen; the others don't.
+## Install
 
-They aren't in the original game and are still being improved: they can look wrong in some places, or slow down weaker
-graphics cards.
+You need:
 
-#### Hold to Skip Cutscenes (experimental)
-Hold L (on the keyboard, the key you've set for L) to skip any cutscene, even the first time and the ones the
-original never lets you skip. A ring fills while you hold, so you can't skip by accident. **Skip Intro** goes straight to the bar menu.
+- **Windows:** Windows 10 or 11 (64-bit) and a graphics card with DirectX 12 or Vulkan
+- **Linux:** 64-bit distro with glibc 2.35+ (Ubuntu 22.04+, Fedora 36+, Debian 12+), Vulkan driver, SDL2, GTK 3 and FreeType
+- Your own US ROM: `Conker's Bad Fur Day (USA).z64` (SHA-1 `4cbadd3c4e0729dec46af64ad018050eada4f47a`)
+- Or install and keep it up to date with [RecompLauncher](https://recomplauncher.com/game/conkerbfdreloaded) or [Quiver](https://quiverlauncher.com/apps/conker-s-bad-fur-day-conkerbfdreloaded).
 
-#### Photo Mode (experimental)
-Press **P** (or hold **L** and press **D-pad Down**) while playing: the game freezes, the HUD hides and the camera
-is yours. Pose Conker (his idle fidgets or the drunk sway), change his face, give him a hat or something to hold from the game's own
-(army helmet, gas mask, mohawks, the wolf hat, shotgun, bazooka…) or a Santa hat, hide him, and set the lens, tilt, a filter and a
-vignette. Pictures are saved full size in the Photos folder next to your settings. The hints show your own buttons
-or keys. On or off on the Conker tab.
+Then:
 
-#### Quality of Life
-* An autosave icon in the corner while the game saves.
-* **Show Cash:** your cash on screen, drawn like the pause screen's, when it changes or all the time.
-* Separate Music, Sound Effects and Speech volumes.
-* **Conker's Detail:** Conker stays on his most detailed model at any camera distance.
-* Pause when you alt-tab.
-* **Launcher Poster:** pick the launcher's picture from 10 designs (with a preview), or a random one each start.
-* **Christmas:** a festive theme from December 18 to January 3. You can also keep it all year, or turn it off.
+1. Download the `Windows.zip` or `Linux.tar.gz` from the [releases page](https://github.com/DahSidiAbdallah/ConkerBFDReloaded/releases/latest).
+2. Unzip it anywhere and run `ConkerBFDReloaded` (`.exe` on Windows).
+3. Choose your ROM when prompted (it is remembered afterward).
+4. In the settings, go to the **Conker** tab and choose **Classic** or **Modern**.
 
-#### Accessibility
-Toggle instead of hold for R-Look and crouch, walk with L (hold or toggle), **Ledge Grab** (catch the edge when
-you walk off something high or come up short on a jump), invert swimming, longer breath and an air meter
-underwater, a longer tail spin, health always on screen, and turning off the motion blur and drunken sway.
+**Steam Deck:** Extract the Linux build in desktop mode, right-click `ConkerBFDReloaded` and choose **Add to Steam**. Click the right stick to zoom the free camera.
 
-#### Accurate Graphics
-Lighting checked scene by scene against an accurate N64 emulator, the shiny reflections (the gold Rareware logo,
-the bottles in the bar) restored, smooth menu pictures with no seams at high resolutions, and optional smooth
-per-pixel shading.
-
-#### Translations and ROM Hacks
-ROM hacks that keep the game's code are accepted, like the uncensored speech and translations. **ROM** in the
-launcher picks one and shows which you're playing: Original, Uncensored, French, German or Russian.
-
-#### Mods and Texture Packs
-RT64 texture packs (`.rtz`) and N64Recomp mods (`.nrm`) go in through the Mods menu and can be switched on and
-off while you play.
-
-#### Controllers and Multiplayer
-Built-in support for N64 controllers and adapters (raphnet, Mayflash, Hyperkin, the Switch Online N64 controller,
-the 8BitDo 64), rumble, and several controllers for multiplayer.
-
-#### Linux and Steam Deck
-A Linux build is in every release. On the Steam Deck, extract it in desktop mode, right-click
-`ConkerBFDReloaded` and choose **Add to Steam**. Clicking the right stick zooms the free camera, since there's no
-mouse wheel.
+If the game crashes on startup, update your graphics drivers first.
 
 ## HD Icons Texture Pack
-An optional pack for the original English version that makes the 2D pictures sharp: the HUD, the pause screen, menu buttons and titles, the bar's
-signs and the chapter names. It's built from GameBeast92's 4K Ultimate Texture Pack, with the original game's
-colours and shapes put back wherever that pack changed them.
 
-Download `ConkerBFDReloaded-HD-Icons` (`.rtz`) from the [Releases](../../releases) page, then in the game go to
-**Mods** > **Install Mods** and pick the file. It's for English only: turn it off for translations, as it would cover their
-pictures with English ones. For French, use the HD Icons (French) pack instead (see [Playing in French](#playing-in-french)).
+An optional pack for the English version that sharpens the 2D HUD, pause screen, menu buttons, titles, bar signs and chapter names. Built from [GameBeast92's 4K Ultimate Texture Pack](https://github.com/GameBeast92/Conker-s-Bad-Fur-Day-4k-Ultimate-Texture-Pack) (modified under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/)) with original colours and shapes restored.
 
-Textures by [GameBeast92](https://github.com/GameBeast92/Conker-s-Bad-Fur-Day-4k-Ultimate-Texture-Pack), used and
-modified under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). The `LICENSE.txt` inside the pack lists
-what was changed.
+Download `ConkerBFDReloaded-HD-Icons` (`.rtz`) from the [Releases](https://github.com/DahSidiAbdallah/ConkerBFDReloaded/releases) page, then install it in-game via **Mods > Install Mods**. Turn it off for translations—for French, use `ConkerBFDReloaded-HD-Icons-French` instead.
 
 ## Playing in French
-The French translation by **Corrigo** (text) and **Djipi** (graphics) works here, with their permission.
 
-1. Download their patch from [emulation64.fr](http://www.emulation64.fr/) and apply `ConkerFR1-3.bps` to your US
-   ROM with a patcher such as [Rom Patcher JS](https://www.marcrobledo.com/RomPatcher.js/).
-2. Pick the patched ROM with **ROM** in the launcher. It shows **ROM: French**.
-3. For Djipi's French menus and titles, install the `ConkerBFDReloaded-HD-Icons-French` pack instead of HD Icons.
+The French translation by **Corrigo** (text) and **Djipi** (graphics) works with their permission:
 
-The German translation works the same way with the [ConkerDeutschMod](https://github.com/niehoff90/ConkerDeutschMod)
-patch. No ROMs or patched ROMs are shared here.
+1. Download the patch from [emulation64.fr](http://www.emulation64.fr/) and apply `ConkerFR1-3.bps` to your US ROM using a patcher such as [Rom Patcher JS](https://www.marcrobledo.com/RomPatcher.js/).
+2. Pick the patched ROM with **ROM** in the launcher (it will show **ROM: French**).
+3. Install `ConkerBFDReloaded-HD-Icons-French` instead of HD Icons.
+
+German works the same way with the [ConkerDeutschMod](https://github.com/niehoff90/ConkerDeutschMod) patch. No ROMs or patched ROMs are shared here.
 
 ## FAQ
 
-#### What is static recompilation?
-The N64 game's code is translated into a native PC program ahead of time, instead of being emulated while you play.
-See [N64: Recompiled](https://github.com/N64Recomp/N64Recomp) for how it works.
+- **What is static recompilation?** The N64 game's code is translated into a native PC program ahead of time instead of emulated while you play. See [N64: Recompiled](https://github.com/N64Recomp/N64Recomp).
+- **Where are my saves and settings?** Windows: `%LOCALAPPDATA%\ConkerBFDReloaded` · Linux: `~/.config/ConkerBFDReloaded`.
+- **Can I use my emulator save?** Yes. Copy your N64 EEPROM save (e.g. a `.eep` from Project64) into the `saves` folder as `conker.n64.us.1.0.bin` (back up the existing one first).
+- **The ROM picker doesn't show up on Linux.** Launch once from a terminal with `./ConkerBFDReloaded --rom /path/to/conker.z64`. It is remembered after that.
 
-#### Where are my saves and settings?
-* Windows: `%LOCALAPPDATA%\ConkerBFDReloaded`
-* Linux: `~/.config/ConkerBFDReloaded`
+## Known issues
 
-#### Can I use my emulator save?
-Yes. An N64 EEPROM save (a `.eep` from Project64, for example) works as it is: copy it into the `saves` folder
-as `conker.n64.us.1.0.bin`, after backing up the one that's there.
+- **Ledge Grab** catches straight edges, not corner tips, and can occasionally catch slanted surfaces like stairs.
+- **Move While Shooting** works with the shotgun only; Conker's legs keep the shooting pose while walking (the game has no walk-and-shoot animation).
+- **HD Icons (French)** is missing about 40 story-moment pictures.
+- **Uncensored ROM:** a few lines remain bleeped (in the hack itself). In Bat's Tower (cog) and It's War (Sergeant on the beach), lip-sync data is missing and a couple of lines stop early. The original ROM is unaffected.
+- **Photo Mode** (experimental): freezing mid-yo-yo can leave an orange string behind, and some hats/items sit oddly in certain poses.
+- **Light Glow:** lava only lights its surroundings in the lava arena so far.
+- **Still being tested:** Linux on real hardware, frame rates above 60, rumble, gyro, multiplayer, Face Where the Camera Looks with the shotgun, and the German and Russian translations.
 
-#### The ROM picker doesn't show up on Linux.
-Start it once from a terminal with `./ConkerBFDReloaded --rom /path/to/conker.z64`. It's remembered after that.
-
-## Known Issues
-* Ledge Grab catches straight edges, not the tip of a corner, and can sometimes catch an edge that isn't really a
-  ledge, like the slanted side of a staircase.
-* Move While Shooting works with the shotgun only. While he walks and fires, his legs keep the shooting pose
-  (the game has no walk-and-shoot animation).
-* The HD Icons (French) pack is missing about 40 pictures that only show up at certain moments of the story.
-* A few lines are still bleeped with the uncensored ROM: the bleeps are in the ROM hack itself.
-* With the Uncensored ROM: in Bat's Tower, Conker's lips don't move while he talks to the cog, and the cog's line
-  after the third cog is silent; in It's War, the Sergeant's line is silent when Conker saves him at the end of the
-  beach. The hack's re-recorded voices leave out the game's lip-sync data, and in places the speech stops early.
-  The original ROM is fine.
-* Photo Mode is experimental: frozen in the middle of his yo-yo trick, Conker can show a long orange line behind
-  him (the yo-yo's string), and some hats or items can sit oddly in some poses.
-* Light Glow: lava only lights its surroundings in the lava arena so far.
-* Not tested everywhere yet: Linux on real hardware, frame rates above 60, rumble, gyro and multiplayer,
-  Face Where the Camera Looks with the shotgun, and the German and Russian translations.
-
-Found something else? Please [open an issue](../../issues) with what you were doing and a screenshot if you can.
-Ideas go on the [Discussions](../../discussions) board.
+Found a bug? Please [open an issue](https://github.com/DahSidiAbdallah/ConkerBFDReloaded/issues) with what you were doing and a screenshot if possible. For ideas and feedback, head to [Discussions](https://github.com/DahSidiAbdallah/ConkerBFDReloaded/discussions).
 
 ## Building
 
 Want to help? See [CONTRIBUTING.md](CONTRIBUTING.md).
-You need the ROM in this folder as `conker.z64`, the [mkst/conker](https://github.com/mkst/conker) decompilation
-(commit `3adf229`) built into `conker/`, and [N64Recomp](https://github.com/N64Recomp/N64Recomp) (commit `ffb39cd`,
-with `patches/n64recomp.patch` then `patches/n64recomp_conker.patch` applied) built into `N64Recomp/`.
+
+You need the ROM in this folder as `conker.z64`, [mkst/conker](https://github.com/mkst/conker) (commit `3adf229`) built into `conker/`, and [N64Recomp](https://github.com/N64Recomp/N64Recomp) (commit `ffb39cd`, with `patches/n64recomp.patch` then `patches/n64recomp_conker.patch` applied) built into `N64Recomp/`.
 
 1. `tools/prepare_game.sh` prepares the game code for translation.
-2. `tools/rebuild_all.sh --force` translates it into `recomp/out`. On Windows (with WSL for this step) it also builds
-   `ConkerBFDReloaded.exe` with Visual Studio 2022, CMake and Ninja, after `host/setup_deps.bat`.
-3. On Linux, `tools/setup_deps.sh` fetches and patches the dependencies, then `tools/build_linux.sh` builds it (GCC
-   13+ or Clang, CMake, Ninja, and the SDL2, GTK 3, FreeType, X11 and Vulkan development packages).
+2. `tools/rebuild_all.sh --force` translates it into `recomp/out`. On Windows (with WSL for this step), it also builds `ConkerBFDReloaded.exe` with Visual Studio 2022, CMake and Ninja after `host/setup_deps.bat`.
+3. On Linux, run `tools/setup_deps.sh`, then `tools/build_linux.sh` (requires GCC 13+ or Clang, CMake, Ninja, and SDL2, GTK 3, FreeType, X11 and Vulkan dev packages).
 
-| Folder     | What's in it |
-|------------|--------------|
-| `host/`    | The program: source in `src/`, menu art and fonts in `assets/`, Windows build scripts. |
-| `recomp/`  | How the game gets translated: `conker.toml` (N64Recomp settings and hooks). |
+| Folder | What's in it |
+|---|---|
+| `host/` | The program: source in `src/`, menu art and fonts in `assets/`, Windows build scripts. |
+| `recomp/` | How the game gets translated: `conker.toml` (N64Recomp settings and hooks). |
 | `patches/` | Changes to N64Recomp, N64ModernRuntime, RT64 and RecompFrontend. |
-| `tools/`   | Build scripts, texture pack tools (`textures/`) and test tools (`testing/`). |
+| `tools/` | Build scripts, texture pack tools (`textures/`) and test tools (`testing/`). |
+
+## Legal
+
+*Conker's Bad Fur Day* is © Rare / Microsoft. This is an unofficial fan project. It is not affiliated with or endorsed by Rare, Microsoft or Nintendo, and it does not include any of the game's data.
 
 ## Credits
+
 Made by **dahmedvall95**, built on the work of:
-* [CBFD-Recompiled](https://github.com/sciaschi/CBFD-Recompiled) by Sean Ciaschi (MIT, see
-  `recomp/THIRD_PARTY_LICENSE`): mouse and gyro aiming, rumble, Swap Sticks, Lock-On, Conker's Detail, controller
-  support and many fixes. Files taken from it say so at the top.
-* [mkst/conker](https://github.com/mkst/conker), the Conker decompilation.
-* [N64Recomp, N64ModernRuntime and RecompFrontend](https://github.com/N64Recomp) by Wiseguy and contributors.
-* [RT64](https://github.com/rt64/rt64) by Darío and contributors, the renderer.
-* [GameBeast92's 4K Ultimate Texture Pack](https://github.com/GameBeast92/Conker-s-Bad-Fur-Day-4k-Ultimate-Texture-Pack)
-  (CC BY 4.0), behind the HD Icons pack and the menus' pill buttons (modified).
-* **Corrigo** and **Djipi** ([emulation64.fr](http://www.emulation64.fr/)) for the French translation, used with
-  permission.
-* The [Conker Wiki](https://conker.fandom.com/) for some of the N64 screenshots in the launcher's posters.
-* GLideN64 and Rice Video, whose texture fingerprints match texture packs.
-* Fonts: Inter, Noto Emoji, Luckiest Guy, Coming Soon, Poppins (SIL Open Font License) and PromptFont.
+
+- [CBFD-Recompiled](https://github.com/sciaschi/CBFD-Recompiled) by Sean Ciaschi (MIT, see `recomp/THIRD_PARTY_LICENSE`): mouse and gyro aiming, rumble, Swap Sticks, Lock-On, Conker's Detail, controller support and many fixes.
+- [mkst/conker](https://github.com/mkst/conker), the Conker decompilation.
+- [N64Recomp, N64ModernRuntime and RecompFrontend](https://github.com/N64Recomp) by Wiseguy and contributors.
+- [RT64](https://github.com/rt64/rt64) by Darío and contributors, the renderer.
+- [GameBeast92's 4K Ultimate Texture Pack](https://github.com/GameBeast92/Conker-s-Bad-Fur-Day-4k-Ultimate-Texture-Pack) (CC BY 4.0), behind the HD Icons pack and menu pill buttons (modified).
+- **Corrigo** and **Djipi** ([emulation64.fr](http://www.emulation64.fr/)) for the French translation, used with permission.
+- The [Conker Wiki](https://conker.fandom.com/) for some N64 screenshots in the launcher's posters.
+- GLideN64 and Rice Video, whose texture fingerprints match texture packs.
+- Fonts: Inter, Noto Emoji, Luckiest Guy, Coming Soon, Poppins (SIL Open Font License) and PromptFont.
 
 ## License
-The code in this repository is MIT (see `LICENSE`), and parts from other projects keep their own licenses, noted in
-the files. The released program includes [N64ModernRuntime](https://github.com/N64Recomp/N64ModernRuntime) (GPL-3.0),
-so it's distributed as a whole under the GPL-3.0. The release's `LICENSE` file has the details.
 
-*Conker's Bad Fur Day* is © Rare / Microsoft. This is a fan project, not affiliated with or endorsed by them, and it
-doesn't include any of the game's data.
+The project's own code is MIT (see [`LICENSE`](LICENSE)); third-party parts keep their own licenses, noted in the files. The released program includes [N64ModernRuntime](https://github.com/N64Recomp/N64ModernRuntime) (GPL-3.0), so as a whole it is distributed under the GPL-3.0.
