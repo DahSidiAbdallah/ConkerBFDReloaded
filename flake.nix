@@ -32,11 +32,11 @@
 
         stdenv.mkDerivation (finalAttrs: {
           pname = "conkerbfdreloaded";
-          version = "1.4.12";
+          version = "1.4.13";
 
           src = fetchurl {
             url = "https://github.com/DahSidiAbdallah/ConkerBFDReloaded/releases/download/v${finalAttrs.version}/ConkerBFDReloaded-v${finalAttrs.version}-Linux.tar.gz";
-            hash = "sha256-074HhZ7uyfSNA/MCoYMK0NR9pJ7x5S3//C4WHCfB7yY=";
+            hash = "sha256-z8ybhIXNPkZRqaoOCDENI+RIRd8YTFQ/2ssKZ/BB5iU=";
           };
 
           nativeBuildInputs = [

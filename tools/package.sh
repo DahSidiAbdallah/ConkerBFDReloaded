@@ -117,6 +117,9 @@ if [ -x "$LB/ConkerBFDReloaded" ]; then
   readme Linux > "$D/README.txt"
   tar -C "$T" -czf "$W/dist/$name.tar.gz" "$name"
   echo "$W/dist/$name.tar.gz"
+  # The NixOS install (flake.nix) fetches this download, by its version and hash: commit it with the release.
+  hash=sha256-$(openssl dgst -sha256 -binary "$W/dist/$name.tar.gz" | base64)
+  sed -i -e "s|version = \"[0-9.]*\";|version = \"$version\";|" -e "s|hash = \"sha256-[^\"]*\";|hash = \"$hash\";|" "$R/flake.nix"
 else
   echo "(no Linux build in $LB: skipped the Linux download)"
 fi
