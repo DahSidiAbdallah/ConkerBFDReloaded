@@ -1020,3 +1020,15 @@ text = "{ extern void conker_christmas_picture_begin(uint8_t*, recomp_context*);
 func = "func_151ED430"
 before_vram = 0x151ED8DC
 text = "{ extern void conker_christmas_picture_end(uint8_t*, recomp_context*); conker_christmas_picture_end(rdram, ctx); }"
+
+# Issue #60: the game's own layout for 8MB of memory, for a heap more than twice as large, and no reading into memory it
+# didn't get when the heap is full (host/src/render_fixes.cpp).
+[[patches.hook]]
+func = "func_10003BD0"
+before_vram = 0x10003BD0
+text = "{ extern void conker_memory_layout(uint8_t*, recomp_context*); conker_memory_layout(rdram, ctx); }"
+
+[[patches.hook]]
+func = "func_1503F4B0"
+before_vram = 0x1503F4F8
+text = "{ extern int conker_no_memory(uint8_t*, recomp_context*); if (conker_no_memory(rdram, ctx)) { MEM_W(0X44, ctx->r29) = 0; goto L_1503F578; } }"

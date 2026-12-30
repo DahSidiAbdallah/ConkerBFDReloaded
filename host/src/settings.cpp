@@ -299,22 +299,15 @@ namespace {
     // Classic or Modern is being applied.
     bool syncing_experience = false;
 
-    // Classic and Modern decide their settings: those are greyed out (locked) while either is picked,
-    // and unlocked to choose freely with Custom. MSAA stays greyed out on graphics cards that can't
-    // do it (recompui greys it out itself then).
-    void lock_preset_settings(Experience experience) {
-        for (const PresetSetting& setting : preset_settings()) {
-            const bool locked = (experience != Experience::Custom && preset_value(setting, experience).has_value()) ||
-                (setting.id == "skip_intro" && conker::christmas::keeps_opening());
-            if (!locked && setting.id == gfx::msaa_option && !recompui::renderer::RT64SamplePositionsSupported()) {
-                continue;
-            }
-            tab_config(setting.tab).update_option_disabled(setting.id, locked);
-        }
+    // Every setting can always be changed: changing one that Classic or Modern decides makes it Custom (watch_preset_settings).
+    // Only the opening is kept from being skipped for Christmas. MSAA stays greyed out on graphics cards that can't do it
+    // (recompui greys it out itself then).
+    void lock_preset_settings() {
+        tab_config(Tab::Conker).update_option_disabled("skip_intro", conker::christmas::keeps_opening());
     }
 
     void apply_experience(Experience experience) {
-        lock_preset_settings(experience);
+        lock_preset_settings();
         if (experience == Experience::Custom) {
             return;
         }
@@ -339,8 +332,38 @@ namespace {
         recompui::renderer::refresh_user_config_extension();
     }
 
+    // The player changed a setting that Classic or Modern decides: it's Custom from then on, with everything else as it was
+    // (issue #61: they were greyed out until Custom was picked, and a controller skipped over them).
+    void watch_preset_settings() {
+        for (const PresetSetting& setting : preset_settings()) {
+            if (setting.id == gfx::msaa_option && !recompui::renderer::RT64SamplePositionsSupported()) {
+                continue;
+            }
+            tab_config(setting.tab).add_option_change_callback(setting.id,
+                [&setting](recomp::config::ConfigValueVariant cur, recomp::config::ConfigValueVariant, recomp::config::OptionChangeContext context) {
+                    // (The Graphics tab's count once they're applied.)
+                    if (syncing_experience || context != recomp::config::OptionChangeContext::Permanent) {
+                        return;
+                    }
+                    recomp::config::Config& conker = recompui::config::get_config("conker");
+                    const Experience experience = (Experience)std::get<uint32_t>(conker.get_option_value("experience"));
+                    if (experience == Experience::Custom) {
+                        return;
+                    }
+                    const auto& value = preset_value(setting, experience);
+                    if (!value.has_value() || *value == cur) {
+                        return;
+                    }
+                    syncing_experience = true;
+                    conker.update_option_value("experience", (uint32_t)Experience::Custom);
+                    syncing_experience = false;
+                    conker.save_config();
+                });
+        }
+    }
+
     // After every tab has loaded: the saved Experience's settings are set (Classic and Modern decide
-    // theirs, including settings added since they were saved) and locked, or unlocked for Custom.
+    // theirs, including settings added since they were saved).
     void enforce_experience() {
         const Experience saved = (Experience)std::get<uint32_t>(recompui::config::get_config("conker").get_option_value("experience"));
         apply_experience(saved);
@@ -349,6 +372,41 @@ namespace {
             recompui::config::get_config("accessibility").save_config();
             recompui::config::get_general_config().save_config();
         }
+        watch_preset_settings();
+    }
+
+    // Testing: CONKER_TEST_CHANGE=1 changes settings as the menu does, and prints what Experience is then.
+    void test_changes() {
+        recomp::config::Config& conker = recompui::config::get_config("conker");
+        recomp::config::Config& graphics = recompui::config::get_graphics_config();
+        auto say = [&](const char* what) {
+            int greyed = 0;
+            for (const PresetSetting& setting : preset_settings()) {
+                greyed += tab_config(setting.tab).is_config_option_disabled(tab_config(setting.tab).get_config_schema().options_by_id.at(setting.id)) ? 1 : 0;
+            }
+            std::printf("[settings] %s: experience %u, reflections %u, fur %u, ledge grab %d, greyed out %d\n", what,
+                std::get<uint32_t>(conker.get_option_value("experience")), std::get<uint32_t>(graphics.get_option_value(extra::reflections)),
+                std::get<uint32_t>(graphics.get_option_value(extra::fur)),
+                (int)std::get<bool>(recompui::config::get_config("accessibility").get_option_value("ledge_grab")), greyed);
+        };
+        say("as it starts");
+        for (Experience experience : { Experience::Modern, Experience::Classic }) {
+            const uint32_t on = experience == Experience::Modern ? 0u : 1u;
+            conker.update_option_value("experience", (uint32_t)experience);
+            say("picked");
+            graphics.update_option_value(extra::reflections, on);
+            say("reflections changed, not applied");
+            graphics.save_config();
+            say("applied");
+            conker.update_option_value("experience", (uint32_t)experience);
+            say("picked again");
+            recompui::config::get_config("accessibility").update_option_value("ledge_grab", on != 0);
+            say("ledge grab changed");
+        }
+        conker.update_option_value("experience", (uint32_t)Experience::Modern);
+        graphics.update_option_value(extra::fur, 1u);
+        graphics.save_config();
+        say("Modern, fur on (Modern leaves it to the player)");
     }
 
     // Launcher Poster's description, with a picture of the poster picked (Random: all of them, small). The
@@ -386,8 +444,8 @@ namespace {
             "<br /><br /><recomp-color primary>Modern</recomp-color>: the recommended settings (widescreen, your display's frame rate, full resolution, "
             "anti-aliasing, smooth textures and lighting, straight to the save menu, the free camera, the aiming "
             "crosshair, mouse control, the air meter, and button prompts that follow your keyboard, mouse or controller)."
-            "<br /><br /><recomp-color primary>Custom</recomp-color>: set everything yourself.<br /><br />While Classic or Modern is picked, the settings it "
-            "decides are greyed out. Invert, turning speed, rumble and gyro always stay as you set them.",
+            "<br /><br /><recomp-color primary>Custom</recomp-color>: set everything yourself.<br /><br />Changing a setting that Classic or "
+            "Modern decides switches to Custom by itself. Invert, turning speed, rumble and gyro always stay as you set them.",
             { { Experience::Classic, "Classic", "Classic" }, { Experience::Modern, "Modern", "Modern" },
               { Experience::Custom, "Custom", "Custom" } },
             Experience::Modern);
@@ -476,7 +534,7 @@ namespace {
             [](recomp::config::ConfigValueVariant cur, recomp::config::ConfigValueVariant, recomp::config::OptionChangeContext context) {
                 conker::christmas::set_choice(std::get<uint32_t>(cur));
                 if (context != recomp::config::OptionChangeContext::Load) {
-                    lock_preset_settings((Experience)std::get<uint32_t>(recompui::config::get_config("conker").get_option_value("experience")));
+                    lock_preset_settings();
                 }
             });
         // The posters: frontend.cpp's poster_folders, in this order, then Random.
@@ -689,6 +747,9 @@ void conker::init_settings() {
         general.save_config();
     }
     enforce_experience();
+    if (std::getenv("CONKER_TEST_CHANGE") != nullptr) {
+        test_changes();
+    }
 }
 
 // The General tab's Camera: Invert Turning and Camera: Turning Speed (look_aim.cpp, from

@@ -67,6 +67,7 @@ namespace {
         FILE* log = _wfopen(log_path.c_str(), L"a");
         FILE* outs[] = { stderr, log };
         HANDLE process = GetCurrentProcess();
+        SymSetOptions(SymGetOptions() | SYMOPT_LOAD_LINES);
         SymInitialize(process, nullptr, TRUE);
         void* frames[32];
         frames[0] = info->ExceptionRecord->ExceptionAddress;
@@ -86,7 +87,16 @@ namespace {
             for (USHORT i = 0; i < count; i++) {
                 DWORD64 offset = 0;
                 if (SymFromAddr(process, (DWORD64)frames[i], &offset, symbol)) {
-                    std::fprintf(f, "  %s+0x%llx\n", symbol->Name, (unsigned long long)offset);
+                    // (The line, where the exe's .pdb is next to it. A caller's address is the one after its call.)
+                    IMAGEHLP_LINE64 line = {};
+                    line.SizeOfStruct = sizeof(line);
+                    DWORD into = 0;
+                    if (SymGetLineFromAddr64(process, (DWORD64)frames[i] - (i > 0 ? 1 : 0), &into, &line)) {
+                        const char* file = std::strrchr(line.FileName, '\\');
+                        std::fprintf(f, "  %s+0x%llx (%s:%lu)\n", symbol->Name, (unsigned long long)offset, file ? file + 1 : line.FileName, line.LineNumber);
+                    } else {
+                        std::fprintf(f, "  %s+0x%llx\n", symbol->Name, (unsigned long long)offset);
+                    }
                 } else {
                     std::fprintf(f, "  %p\n", frames[i]);
                 }
@@ -160,6 +170,16 @@ namespace {
         static const bool probe = std::getenv("CONKER_PROBE") != nullptr;
         if (probe && g_rdram != nullptr && vi_count % 30 == 0) {
             uint8_t* rdram = g_rdram;
+            // The game's heap: what's free in all, and the largest piece (its free list, from D_800380B8).
+            uint32_t heap_free = 0, heap_largest = 0;
+            auto word = [&](uint32_t address) { uint32_t v = 0; if (address >= 0x80000000u && address < 0x80800000u) std::memcpy(&v, g_rdram + (address - 0x80000000u), 4); return v; };
+            uint32_t block = word(0x800380B8);
+            for (int i = 0; block != 0 && i < 5000; i++, block = word(block + 0xC)) {
+                const uint32_t size = word(block + 8) & 0xFFFFFF;
+                heap_free += size;
+                heap_largest = std::max(heap_largest, size);
+            }
+            std::printf("[heap] free %u KB, largest %u KB\n", heap_free / 1024, heap_largest / 1024);
             std::printf("[probe] vi=%u timer=%d room=%08X stream=%d/%d\n", vi_count.load(),
                 MEM_W(0, (int32_t)0x800E0A90), (uint32_t)MEM_W(0, (int32_t)0x800BE9F0), MEM_W(0, (int32_t)0x800E0E04),
                 (int)MEM_H(0, (int32_t)0x800E0E14));

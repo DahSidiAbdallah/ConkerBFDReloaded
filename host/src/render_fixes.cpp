@@ -128,3 +128,34 @@ extern "C" void conker_sprite_piece_size(uint8_t* rdram, recomp_context* ctx) {
         ctx->f2.fl = 1.0f;
     }
 }
+
+// Issue #60: a crash after an hour of play. The game's heap is one block from 0x800E9D10 to D_80038098, set as the game
+// starts (func_10003BD0). It only uses the first 4MB of memory, for a heap of 3.2MB, but it has a layout for 8MB from its
+// development (func_10003930, picked by a flag that's always 0 in the released game): the areas at the top of memory are
+// 4MB higher, and the heap gets all that's between. The recompilation has 8MB, so it's always set. (That there's such a
+// layout, and that it works, is known from CBFD-Recompiled, MIT, as above.)
+extern "C" void conker_memory_layout(uint8_t* rdram, recomp_context*) {
+    static const bool original = SDL_getenv("CONKER_TEST_SMALL_HEAP") != nullptr; // testing
+    if (!original) {
+        MEM_W(0, (gpr)(int32_t)0x80038090) = 0x807F5000;
+        MEM_W(0, (gpr)(int32_t)0x80038094) = 0x807FE000;
+        MEM_W(0, (gpr)(int32_t)0x80038098) = 0x807F5000;
+        MEM_W(0, (gpr)(int32_t)0x8003809C) = 0x807FE000;
+    }
+}
+
+// The same issue: func_1503F4B0 asks for 800 bytes to read an animation into, in the way that gives nothing back rather than
+// stopping the game when the heap is full, and then read into it without looking: to address 0. Without them that part is
+// left out for the frame. At 0x1503F4F8, the memory in $v0; true if there's none.
+extern "C" int conker_no_memory(uint8_t*, recomp_context* ctx) {
+    // Testing: 1 as if the heap were full, 2 the same without this fix.
+    static const int test = SDL_getenv("CONKER_TEST_NO_MEMORY") != nullptr ? SDL_atoi(SDL_getenv("CONKER_TEST_NO_MEMORY")) : 0;
+    static int times = 0;
+    if (test != 0) {
+        ctx->r2 = 0;
+        if (times++ % 300 == 0) {
+            std::printf("[no memory] %d times\n", times);
+        }
+    }
+    return (ctx->r2 == 0) && (test != 2);
+}

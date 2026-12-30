@@ -6294,7 +6294,7 @@
          const float wideWidth = p.fbWidth * p.resolutionScale.x;
          const float originalWidth = p.fbWidth * p.resolutionScale.y;
          const float commonHeight = float(p.targetHeight);
-@@ -1539,6 +4354,94 @@
+@@ -1539,6 +4354,95 @@
              }
          }
  
@@ -6312,7 +6312,8 @@
 +        uint32_t levelPair = UINT32_MAX;
 +        int32_t levelWorld = -1;
 +        conkerShown = conkerShown || p.conkerEffects;
-+        const bool effectsHere = p.conkerEffects && ConkerEffects::enabled() && (p.fbStorage->colorTarget != nullptr) && (p.fbStorage->depthTarget != nullptr) && (fbPair.colorImage.width >= 256);
++        // (Just after a change of area a picture can come before its views are ready: nothing's added to that one.)
++        const bool effectsHere = p.conkerEffects && ConkerEffects::enabled() && !drawData.modProjTransforms.empty() && (p.fbStorage->colorTarget != nullptr) && (p.fbStorage->depthTarget != nullptr) && (fbPair.colorImage.width >= 256);
 +        if (effectsHere) {
 +            bool wholeWidth = true;
 +            uint32_t levelTriangles = 0;
@@ -6389,7 +6390,7 @@
          for (uint32_t pr = 0; (pr < fbPair.projectionCount) && (globalCallIndex < p.maxGameCall); pr++) {
              const Projection &proj = fbPair.projections[pr];
              if (proj.scissorRect.isNull()) {
-@@ -1614,8 +4517,12 @@
+@@ -1614,8 +4518,12 @@
                  viewportClip = convertViewportRect(viewport.rect(viewportClipRatios), p.resolutionScale, p.fbWidth, projInvRatioScale, extOriginPercentage, 0.0f, viewportOrigin, viewportOrigin);
              }
  
@@ -6402,7 +6403,7 @@
                  renderIndices.instanceIndex = call.callDesc.callIndex;
                  renderIndices.faceIndicesStart = call.meshDesc.faceIndicesStart;
                  renderIndices.rdpTileIndex = call.callDesc.tileIndex;
-@@ -1775,8 +4682,8 @@
+@@ -1775,8 +4683,8 @@
                              // The call's scissor spans the whole width of the framebuffer pair scissor. The rect must not be using extended origins.
                              const bool regularOrigins = (call.callDesc.rectLeftOrigin == G_EX_ORIGIN_NONE) && (call.callDesc.rectRightOrigin == G_EX_ORIGIN_NONE);
                              const bool coversScissorWidth = regularOrigins && (call.callDesc.rect.ulx <= fbPair.scissorRect.ulx) && (call.callDesc.rect.lrx >= fbPair.scissorRect.lrx);
@@ -6413,7 +6414,7 @@
                                  invRatioScale = 1.0f;
                              }
                              else {
-@@ -1825,7 +4732,7 @@
+@@ -1825,7 +4733,7 @@
                              }
  
                              // Zoomed: stretched to the width above, and scaled as much vertically about the middle of the scissor.
@@ -6422,7 +6423,7 @@
                                  const float middle = ((call.callDesc.scissorRect.uly + call.callDesc.scissorRect.lry) / 8.0f) * p.resolutionScale.y;
                                  viewportRect.y = middle + (viewportRect.y - middle) * aspectRatioScale;
                                  viewportRect.height *= aspectRatioScale;
-@@ -1873,6 +4780,32 @@
+@@ -1873,6 +4781,32 @@
                      }
                  }
  
@@ -6455,7 +6456,7 @@
                  // Determine to use the draw call either in the RT scene or the raster scene.
                  const uint32_t instanceIndex = static_cast<uint32_t>(instanceDrawCallVector.size());
  #           if RT_ENABLED
-@@ -1934,6 +4867,373 @@
+@@ -1934,6 +4868,373 @@
  
                  instanceDrawCallVector.push_back(instanceDrawCall);
                  globalCallIndex++;
@@ -6829,7 +6830,7 @@
              }
          }
  
-@@ -1943,7 +5243,60 @@
+@@ -1943,7 +5244,60 @@
          checkRasterScene(rasterScene);
      }
  
@@ -6890,7 +6891,7 @@
          bool shaderViewRtEnabled = false;
          std::vector<BufferUploader::Upload> shaderUploads = {
              { renderIndicesVector.data(), { 0, renderIndicesVector.size() }, sizeof(interop::RenderIndices), RenderBufferFlag::STORAGE, { }, &renderIndicesBuffer},
-@@ -2100,4 +5453,4 @@
+@@ -2100,4 +5454,4 @@
          unsigned int im3dVertexCount;
      };
  };
@@ -6899,7 +6900,7 @@
 +*/
 --- a/src/render/rt64_framebuffer_renderer.h
 +++ b/src/render/rt64_framebuffer_renderer.h
-@@ -17,6 +17,7 @@
+@@ -17,6 +18,7 @@
  #include "shared/rt64_render_params.h"
  
  #include "rt64_buffer_uploader.h"
@@ -6907,7 +6908,7 @@
  #include "rt64_descriptor_sets.h"
  #include "rt64_framebuffer_renderer_call.h"
  #include "rt64_raster_shader_cache.h"
-@@ -121,6 +122,54 @@
+@@ -121,6 +123,54 @@
              RenderViewport viewport;
          };
  
@@ -6962,7 +6963,7 @@
          std::vector<Framebuffer> framebufferVector;
          std::vector<BufferUploader *> pendingUploaders;
          uint32_t framebufferCount = 0;
-@@ -148,6 +197,7 @@
+@@ -148,6 +198,7 @@
              bool postBlendNoise;
              bool postBlendNoiseNegative;
              uint32_t maxGameCall;
@@ -6970,7 +6971,7 @@
              float conkerNativeSqueeze = 1.0f; // Conker: see State::fullSync (the native picture for the pause background)
          };
  
-@@ -168,6 +218,12 @@
+@@ -168,6 +219,12 @@
          bool submitDepthAccess(RenderWorker *worker, RenderFramebufferStorage *fbStorage, bool readOnly, bool &depthState);
          void submitRasterScene(RenderWorker *worker, const Framebuffer &framebuffer, RenderFramebufferStorage *fbStorage, const RasterScene &rasterScene, bool &depthState);
          void addFramebuffer(const DrawParams &p);
@@ -6985,7 +6986,7 @@
          void recordFramebuffer(RenderWorker *worker, uint32_t framebufferIndex);
 --- a/src/render/rt64_framebuffer_renderer_call.h
 +++ b/src/render/rt64_framebuffer_renderer_call.h
-@@ -7,6 +7,7 @@
+@@ -7,6 +8,7 @@
  #include <stdint.h>
  
  #include "render/rt64_shader_common.h"
@@ -6993,7 +6994,7 @@
  #include "shared/rt64_rsp_vertex_test_z.h"
  
  namespace RT64 {
-@@ -18,7 +19,14 @@
+@@ -18,7 +20,14 @@
              RawTriangles,
              RegularRect,
              FillRect,
@@ -7009,7 +7010,7 @@
          };
  
          Type type;
-@@ -53,6 +61,31 @@
+@@ -53,6 +62,31 @@
              } clearRect;
  
              interop::RSPVertexTestZCB vertexTestZ;
@@ -7043,7 +7044,7 @@
          InstanceDrawCall() {
 --- a/src/render/rt64_shader_library.cpp
 +++ b/src/render/rt64_shader_library.cpp
-@@ -40,6 +40,61 @@
+@@ -40,6 +41,61 @@
  #include "shaders/RtCopyDepthToColor4XPS.hlsl.spirv.h"
  #include "shaders/RtCopyDepthToColor8XPS.hlsl.spirv.h"
  #include "shaders/TextureCopyPS.hlsl.spirv.h"
@@ -7105,7 +7106,7 @@
  #include "shaders/TextureDecodeCS.hlsl.spirv.h"
  #include "shaders/TextureResolveSamples2XPS.hlsl.spirv.h"
  #include "shaders/TextureResolveSamples4XPS.hlsl.spirv.h"
-@@ -86,6 +141,61 @@
+@@ -86,6 +142,61 @@
  #   include "shaders/RtCopyDepthToColor4XPS.hlsl.dxil.h"
  #   include "shaders/RtCopyDepthToColor8XPS.hlsl.dxil.h"
  #   include "shaders/TextureCopyPS.hlsl.dxil.h"
@@ -7167,7 +7168,7 @@
  #   include "shaders/TextureDecodeCS.hlsl.dxil.h"
  #   include "shaders/TextureResolveSamples2XPS.hlsl.dxil.h"
  #   include "shaders/TextureResolveSamples4XPS.hlsl.dxil.h"
-@@ -131,6 +241,61 @@
+@@ -131,6 +242,61 @@
  #   include "shaders/RtCopyDepthToColor4XPS.hlsl.metal.h"
  #   include "shaders/RtCopyDepthToColor8XPS.hlsl.metal.h"
  #   include "shaders/TextureCopyPS.hlsl.metal.h"
@@ -7229,7 +7230,7 @@
  #   include "shaders/TextureDecodeCS.hlsl.metal.h"
  #   include "shaders/TextureResolveSamples2XPS.hlsl.metal.h"
  #   include "shaders/TextureResolveSamples4XPS.hlsl.metal.h"
-@@ -147,6 +312,7 @@
+@@ -147,6 +313,7 @@
  
  #include "shared/rt64_fb_common.h"
  #include "shared/rt64_fb_reinterpret.h"
@@ -7237,7 +7238,7 @@
  #include "shared/rt64_texture_copy.h"
  #include "shared/rt64_video_interface.h"
  
-@@ -896,6 +1062,386 @@
+@@ -896,6 +1063,386 @@
              rspVertexTestZMS.pipeline = device->createComputePipeline(RenderComputePipelineDesc(rspVertexTestZMS.pipelineLayout.get(), computeShaderMS.get(), 1, 1, 1));
          }
  
@@ -7626,7 +7627,7 @@
              TextureCopyDescriptorSet descriptorSet;
 --- a/src/render/rt64_shader_library.h
 +++ b/src/render/rt64_shader_library.h
-@@ -21,6 +21,45 @@
+@@ -21,6 +22,45 @@
          ShaderRecord bicubicScaling;
          ShaderRecord boxFilter;
          ShaderRecord compose;
@@ -7674,7 +7675,7 @@
          ShaderRecord fbChangesDrawColor;
 --- /dev/null
 +++ b/src/shaders/ConkerEffectsPS.hlsl
-@@ -0,0 +1,2149 @@
+@@ -0,0 +2,2149 @@
 +//
 +// RT64
 +//
@@ -9826,7 +9827,7 @@
 +#endif
 --- /dev/null
 +++ b/src/shaders/ConkerReflectionVS.hlsl
-@@ -0,0 +1,18 @@
+@@ -0,0 +2,18 @@
 +//
 +// RT64
 +//
@@ -9847,7 +9848,7 @@
 +}
 --- /dev/null
 +++ b/src/shaders/ConkerShadowVS.hlsl
-@@ -0,0 +1,16 @@
+@@ -0,0 +2,16 @@
 +//
 +// RT64
 +//
@@ -9866,7 +9867,7 @@
 +}
 --- /dev/null
 +++ b/src/shaders/ConkerGrassVS.hlsl
-@@ -0,0 +1,28 @@
+@@ -0,0 +2,28 @@
 +//
 +// RT64
 +//
@@ -9897,7 +9898,7 @@
 +}
 --- /dev/null
 +++ b/src/shaders/ConkerCarveVS.hlsl
-@@ -0,0 +1,28 @@
+@@ -0,0 +2,28 @@
 +//
 +// RT64
 +//
@@ -9928,7 +9929,7 @@
 +}
 --- /dev/null
 +++ b/src/shaders/ConkerMotesVS.hlsl
-@@ -0,0 +1,46 @@
+@@ -0,0 +2,46 @@
 +//
 +// RT64
 +//
@@ -9977,7 +9978,7 @@
 +}
 --- /dev/null
 +++ b/src/shaders/ConkerPaint.hlsli
-@@ -0,0 +1,32 @@
+@@ -0,0 +2,32 @@
 +//
 +// Conker: how the level is painted at a patch of it (Patch.paint in render/rt64_conker_effects.h).
 +//
@@ -10012,7 +10013,7 @@
 +}
 --- /dev/null
 +++ b/src/shaders/ConkerBladeVS.hlsl
-@@ -0,0 +1,425 @@
+@@ -0,0 +2,425 @@
 +//
 +// RT64
 +//
@@ -10440,7 +10441,7 @@
 +}
 --- /dev/null
 +++ b/src/shaders/ConkerBladePS.hlsl
-@@ -0,0 +1,28 @@
+@@ -0,0 +2,28 @@
 +//
 +// RT64
 +//
@@ -10471,7 +10472,7 @@
 +}
 --- /dev/null
 +++ b/src/shaders/ConkerBumpVS.hlsl
-@@ -0,0 +1,98 @@
+@@ -0,0 +2,98 @@
 +//
 +// RT64
 +//
@@ -10572,7 +10573,7 @@
 +}
 --- /dev/null
 +++ b/src/shaders/ConkerBumpPS.hlsl
-@@ -0,0 +1,26 @@
+@@ -0,0 +2,26 @@
 +//
 +// RT64
 +//
@@ -10601,7 +10602,7 @@
 +}
 --- /dev/null
 +++ b/src/shaders/ConkerFurVS.hlsl
-@@ -0,0 +1,39 @@
+@@ -0,0 +2,39 @@
 +//
 +// RT64
 +//
@@ -10643,7 +10644,7 @@
 +}
 --- /dev/null
 +++ b/src/shaders/ConkerFurPS.hlsl
-@@ -0,0 +1,150 @@
+@@ -0,0 +2,150 @@
 +//
 +// RT64
 +//
@@ -10796,7 +10797,7 @@
 +}
 --- /dev/null
 +++ b/src/shaders/ConkerHeavens.hlsli
-@@ -0,0 +1,226 @@
+@@ -0,0 +2,226 @@
 +//
 +// RT64
 +//
@@ -11025,7 +11026,7 @@
 +}
 --- /dev/null
 +++ b/src/shaders/ConkerFlyerVS.hlsl
-@@ -0,0 +1,74 @@
+@@ -0,0 +2,74 @@
 +//
 +// RT64
 +//
@@ -11102,7 +11103,7 @@
 +}
 --- /dev/null
 +++ b/src/shaders/ConkerBeeVS.hlsl
-@@ -0,0 +1,72 @@
+@@ -0,0 +2,72 @@
 +//
 +// RT64
 +//
@@ -11177,7 +11178,7 @@
 +}
 --- /dev/null
 +++ b/src/shaders/ConkerBeePS.hlsl
-@@ -0,0 +1,47 @@
+@@ -0,0 +2,47 @@
 +//
 +// RT64
 +//
@@ -11227,7 +11228,7 @@
 +}
 --- /dev/null
 +++ b/src/render/rt64_conker_fur.inc
-@@ -0,0 +1,13 @@
+@@ -0,0 +2,13 @@
 +            { 0x46c140ea4d64880cull, 2.8f }, // Conker: head and tail
 +            { 0x87a1dfa8f7dd3331ull, 2.1f }, // cheeks
 +            { 0xf51b8d3cd40b2701ull, 1.7f }, // legs
@@ -11243,7 +11244,7 @@
 +            { 0xccddf102fa99358dull, 1.6f }, // the trim of the Christmas hats
 --- /dev/null
 +++ b/src/render/rt64_conker_metal.inc
-@@ -0,0 +1,132 @@
+@@ -0,0 +2,132 @@
 +            { 0xb01f538ae684124dull, 1.0f }, // the queen bee's crown
 +            { 0x4a6891fd54588d09ull, 1.0f },
 +            { 0x32887d0135fc682dull, 1.0f },
@@ -11378,7 +11379,7 @@
 +            { 0xd77b05d662de2eb4ull, 1.0f },
 --- /dev/null
 +++ b/src/render/rt64_conker_gloss.inc
-@@ -0,0 +1,59 @@
+@@ -0,0 +2,59 @@
 +            { 0x6f9b9f53a1fc14c6ull, 1.0f }, // eyes
 +            { 0xe3ecfcd988638b6bull, 1.0f },
 +            { 0x4f0ae32a18fd2399ull, 1.0f },
@@ -11440,7 +11441,7 @@
 +            { 0xa143db47ab351665ull, 1.0f },
 --- /dev/null
 +++ b/src/render/rt64_conker_materials.inc
-@@ -0,0 +1,400 @@
+@@ -0,0 +2,400 @@
 +// What each texture is made of, by what it looks like. What is not here is only enlarged.
 +// Wood: boards, doors, crates.
 +{ 0x03d10c81ed2a3971ull, ConkerWood }, { 0x07459a364b198f56ull, ConkerWood }, { 0x0aef87ddb54cc51full, ConkerWood }, { 0x119689727946817eull, ConkerWood },
@@ -11843,7 +11844,7 @@
 +{ 0xaebad1e7359e85a1ull, ConkerHide },
 --- /dev/null
 +++ b/src/render/rt64_conker_materials.h
-@@ -0,0 +1,507 @@
+@@ -0,0 +2,507 @@
 +//
 +// RT64
 +//
@@ -12353,12 +12354,12 @@
 +}
 --- /dev/null
 +++ b/src/render/rt64_conker_fur_shapes.inc
-@@ -0,0 +1,2 @@
+@@ -0,0 +2,2 @@
 +            { 0xa14a3a61696c5c5aull, 2.6f }, // Conker: the ends of his tail
 +            { 0x2eedb0610f095f84ull, 1.7f }, // his neck
 --- /dev/null
 +++ b/src/render/rt64_conker_textures.h
-@@ -0,0 +1,103 @@
+@@ -0,0 +2,103 @@
 +//
 +// RT64
 +//
@@ -12464,7 +12465,7 @@
 +};
 --- /dev/null
 +++ b/src/render/rt64_conker_textures.cpp
-@@ -0,0 +1,950 @@
+@@ -0,0 +2,950 @@
 +//
 +// RT64
 +//
@@ -13417,7 +13418,7 @@
 +};
 --- /dev/null
 +++ b/src/shared/rt64_conker_effects.h
-@@ -0,0 +1,47 @@
+@@ -0,0 +2,47 @@
 +//
 +// RT64
 +//
@@ -13467,7 +13468,7 @@
 +#endif
 --- a/src/gbi/rt64_gbi_extended.cpp
 +++ b/src/gbi/rt64_gbi_extended.cpp
-@@ -327,7 +327,7 @@
+@@ -327,7 +328,7 @@
          }
  
          void setRectAspectV1(State *state, DisplayList **dl) {
@@ -13478,7 +13479,7 @@
  
 --- /dev/null
 +++ b/src/shaders/ConkerSeamVS.hlsl
-@@ -0,0 +1,31 @@
+@@ -0,0 +2,31 @@
 +//
 +// RT64
 +//
@@ -13512,7 +13513,7 @@
 +}
 --- a/src/render/rt64_raster_shader_cache.cpp
 +++ b/src/render/rt64_raster_shader_cache.cpp
-@@ -38,7 +38,10 @@
+@@ -38,7 +39,10 @@
          while (threadRunning) {
              ShaderDescription shaderDesc;
              bool fromPriorityQueue = false;
@@ -13524,7 +13525,7 @@
              // Check the top of the queue or wait if it's empty.
              {
                  std::unique_lock<std::mutex> queueLock(shaderCache->descQueueMutex);
-@@ -58,10 +61,12 @@
+@@ -58,10 +62,12 @@
              // Compile the shader at the top of the queue.
              if (fromPriorityQueue) {
                  assert((shaderCache->shaderUber != nullptr) && "Ubershader should've been created by the time a new shader is submitted to the cache.");

@@ -239,7 +239,30 @@ namespace {
 // separated by ';'. Then
 // CONKER_TEST_PLACE=seconds:x:y:z:facing (facing in 65536ths of a turn) puts him at a spot.
 // Several places can follow, separated by ';'. Run at the start of the game's frame.
+// CONKER_TEST_TRACE=1 prints how Conker moves, each frame of the game, and every 2 s where everything else is.
+static void test_trace(uint8_t* rdram) {
+    static const bool on = std::getenv("CONKER_TEST_TRACE") != nullptr;
+    if (!on) {
+        return;
+    }
+    static int frame = 0;
+    auto real = [&](uint32_t address) { float v; const int32_t bits = MEM_W(0, (gpr)(int32_t)address); std::memcpy(&v, &bits, 4); return v; };
+    const uint32_t him = 0x800CC2D0;
+    std::printf("[trace] %d x %.1f h %.1f z %.1f up %.1f floor %.1f anim %02X on %02X\n", frame, real(him + 0x14), real(him + 0x18), real(him + 0x1C),
+        real(him + 0x20), real(him + 0x180), (unsigned)MEM_HU(0x84, (gpr)(int32_t)him), (unsigned)MEM_BU(0x100, (gpr)(int32_t)him));
+    if (frame++ % 60 == 0) {
+        for (uint32_t i = 1; i < 0x19; i++) {
+            const uint32_t other = him + i * 0x32C;
+            if (MEM_W(0x2D0, (gpr)(int32_t)other) != 0) {
+                std::printf("[thing] %u kind %04X x %.0f h %.0f z %.0f anim %02X\n", i, (unsigned)MEM_HU(0, (gpr)(int32_t)other), real(other + 0x14),
+                    real(other + 0x18), real(other + 0x1C), (unsigned)MEM_HU(0x84, (gpr)(int32_t)other));
+            }
+        }
+    }
+}
+
 static void test_travel(uint8_t* rdram, recomp_context* ctx) {
+    test_trace(rdram);
     struct Place { double at; float x, y, z; int facing; bool done; };
     struct Warp { double at; int room, entrance; bool done; };
     static std::vector<Warp> warps;

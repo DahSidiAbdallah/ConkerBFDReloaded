@@ -106,7 +106,7 @@ All of these are experimental:
 * **Real Sunlight:** one sun for the places outdoors, and skies with 3D clouds in the big outdoor areas.
 * **Ambient Occlusion, Reflections, Light Glow, Depth of Field and Motion Blur.**
 
-Each has its own switch on the Graphics tab (pick Custom on the Conker tab first). Richer World, Rounded Models, Fur,
+Each has its own switch on the Graphics tab (changing one switches Experience to Custom by itself). Richer World, Rounded Models, Fur,
 Sharper Textures and Real Sunlight are off until you turn them on; the others are on in Modern. Rounded Models and Sharper
 Textures also work in split screen; the others don't.
 
