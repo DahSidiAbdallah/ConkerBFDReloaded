@@ -1899,7 +1899,7 @@
                      {
 --- /dev/null
 +++ b/src/render/rt64_conker_effects.cpp
-@@ -0,0 +1,1166 @@
+@@ -0,0 +1,1170 @@
 +//
 +// RT64
 +//
@@ -2360,7 +2360,7 @@
 +                heightOf.erase(heightLayers[layer].texture);
 +            }
 +
-+            heightLayers[layer] = { surface.texture, heightFrame };
++            heightLayers[layer] = { surface.texture, heightFrame, std::chrono::steady_clock::now() };
 +            heightOf[surface.texture] = layer;
 +            carvedLayer[i] = int(layer);
 +            taken++;
@@ -2396,6 +2396,7 @@
 +            carvedBuffer = p.worker->device->createBuffer(RenderBufferDesc::UploadBuffer(sizeof(Carved) * MostCarved, RenderBufferFlag::VERTEX));
 +        }
 +
++        const auto now = std::chrono::steady_clock::now();
 +        Carved *mapped = static_cast<Carved *>(carvedBuffer->map());
 +        for (uint32_t i = 0; i < count; i++) {
 +            if (meant(i)) {
@@ -2403,6 +2404,9 @@
 +                Carved &carved = mapped[shiny.surfaceStart + i];
 +                carved = { surface.place, surface.wrap, surface.ends };
 +                carved.ends.w += float(carvedLayer[i]);
++                // (It's only known a moment after the wall is first seen. Little by little then: a flat wall that's rough all at once stands out.)
++                const float risen = std::clamp(std::chrono::duration<float>(now - heightLayers[carvedLayer[i]].began).count() / 0.8f, 0.0f, 1.0f);
++                carved.ends.z += (1.0f - risen * risen * (3.0f - 2.0f * risen)) * 0.49f;
 +            }
 +        }
 +
@@ -2548,9 +2552,9 @@
 +        for (int i = 0; i < 3; i++) {
 +            // (Not keeping up, there are fewer of them: one after the other goes, the last ones first.)
 +            const float ease = std::clamp(float(rt64_conker_ease), 0.0f, 2.0f);
-+            const uint32_t vertices = bumps ? cuts[i] * cuts[i] * 3 : uint32_t(float(blades[i]) * (1.0f - 0.25f * ease)) * 12;
++            const uint32_t vertices = bumps ? cuts[i] * cuts[i] * 3 : uint32_t(std::ceil(float(blades[i]) * (1.0f - 0.25f * ease))) * 12;
 +            if ((counts[i] > 0) && (vertices > 0)) {
-+                p.constants.params.z = float(cuts[i]);
++                p.constants.params.z = bumps ? float(cuts[i]) : float(blades[i]) * (1.0f - 0.25f * ease);
 +                commandList->setGraphicsPushConstants(0, &p.constants);
 +                commandList->drawInstanced(vertices, counts[i], 0, start);
 +            }
@@ -3068,12 +3072,13 @@
 +};
 --- /dev/null
 +++ b/src/render/rt64_conker_effects.h
-@@ -0,0 +1,277 @@
+@@ -0,0 +1,279 @@
 +//
 +// RT64
 +//
 +
 +#pragma once
++#include <chrono>
 +
 +#include <unordered_map>
 +
@@ -3146,7 +3151,7 @@
 +
 +        // A piece of the level about as big as the others: a corner of it in the world and a number of its own, the way from there to
 +        // the second corner and how large it is, and the way to the third and, below 1, that a vine hangs there, or from 2 up that it's cut out by its texture (ConkerBladeVS).
-+        static const uint32_t MostPatches = 16384;
++        static const uint32_t MostPatches = 24576;
 +        struct Patch {
 +            interop::float4 corner;
 +            interop::float4 first;
@@ -3308,6 +3313,7 @@
 +        struct HeightLayer {
 +            uint64_t texture = 0;
 +            uint64_t used = 0;
++            std::chrono::steady_clock::time_point began; // when it could first be seen: it rises from flat then
 +        };
 +
 +        std::unique_ptr<RenderTexture> heightTexture;
@@ -3439,7 +3445,7 @@
  #include "../include/rt64_extended_gbi.h"
  
  #include "common/rt64_elapsed_timer.h"
-@@ -135,6 +144,2642 @@
+@@ -135,6 +144,2943 @@
          };
      }
  
@@ -4418,12 +4424,15 @@
 +            float vine;
 +            uint32_t checked; // against which of the river's changes it was seen whether it's under water (0: nothing's known yet)
 +            bool wet;
++            float grown; // 0 to 1: it comes and goes little by little
++            uint32_t shown; // the last picture it was in
 +        };
 +
 +        ConkerPaint paint;
 +        bool painted = false;
 +        uint32_t seen = 0;
 +        uint32_t again = 0; // when to look for its texture again
++        bool replaced = false; // the same triangle goes by another name now (it moved, or its light changed)
 +        std::vector<std::vector<Kept>> rows;
 +    };
 +    static float conkerBehind = 0.0f;
@@ -4439,6 +4448,160 @@
 +        ConkerSpent(int of) : of(of) { }
 +        ~ConkerSpent() { rt64_conker_spent[of] += std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - from).count(); }
 +    };
++
++    // Testing (CONKER_TEST_PLANTS): counts what grows that's there, or gone, from one picture to the next where it's in plain sight.
++    struct ConkerPlantWatch {
++        struct Plant {
++            float at[3];
++            float vine; // how long it hangs down (0: a leaf or a blade)
++            float value; // which of them go first, further away
++            uint64_t ground;
++            bool level, fresh;
++            float grown;
++        };
++
++        enum Cause { Edge, Piece, Late, Distance, Entering, Causes };
++        std::unordered_map<uint64_t, Plant> now, before;
++        interop::ConkerEffectsCB camera, cameraBefore;
++        uint32_t came[3][Causes] = {}, went[3][Causes] = {}, frames = 0, unknown = 0, all = 0, cut = 0, told = 0;
++        double shown[3] = {};
++        std::string places;
++
++        static bool on() {
++            static const bool wanted = std::getenv("CONKER_TEST_PLANTS") != nullptr;
++            return wanted;
++        }
++
++        static float smooth(float from, float to, float x) {
++            const float t = std::clamp((x - from) / (to - from), 0.0f, 1.0f);
++            return t * t * (3.0f - 2.0f * t);
++        }
++
++        static float seen(const float *p, const interop::ConkerEffectsCB &c, float &w) {
++            const interop::float4 *rows[3] = { &c.blur, &c.shadowDepth, &c.extra };
++            float v[3];
++            for (int i = 0; i < 3; i++) {
++                v[i] = rows[i]->x * p[0] + rows[i]->y * p[1] + rows[i]->z * p[2] + rows[i]->w;
++            }
++
++            w = -v[2];
++            return (w > 60.0f) && (std::abs(v[0]) * c.projection.x < w * 0.97f) && (std::abs(v[1]) * c.projection.y < w * 0.97f);
++        }
++
++        // How much of it is to be seen: 0 to 1. (As in ConkerBladeVS.)
++        static float strength(const Plant &plant, const interop::ConkerEffectsCB &c, bool &root) {
++            float w, below;
++            root = seen(plant.at, c, w) > 0.0f;
++            bool any = root;
++            if (plant.vine > 0.0f) {
++                const float wide = 1.0f + (std::clamp(w / 900.0f, 1.0f, 4.0f) - 1.0f) * 0.5f;
++                const float end[3] = { plant.at[0], plant.at[1] - plant.vine * wide * 0.8f, plant.at[2] };
++                any = any || (seen(end, c, below) > 0.0f);
++            }
++
++            if (!any || (w < 120.0f)) {
++                return 0.0f;
++            }
++
++            const float tall = ((plant.vine > 0.0f) ? plant.vine : (plant.level ? 18.0f : 12.0f * std::min(std::pow(w / 420.0f, 0.7f), 2.6f))) * c.projection.y * 540.0f / w;
++            return (tall < 5.0f) ? 0.0f : fades(plant, w) * plant.grown;
++        }
++
++        static float fades(const Plant &plant, float w) {
++            return (plant.vine > 0.0f) ? (1.0f - smooth(4500.0f, 6000.0f, w)) * (1.0f - smooth(0.78f, 0.98f, w / (2300.0f * std::sqrt(1.3f / std::max(plant.value, 0.01f))))) : (plant.level ? 1.0f - smooth(2500.0f, 3400.0f, w) : 1.0f - smooth(1900.0f, 2600.0f, w));
++        }
++
++        void add(const ConkerEffects::Patch &patch, const float (&center)[3], uint64_t ground, bool level, bool earth, float value, bool fresh, float grown) {
++            all++;
++            if ((patch.paint[0] >> 24) == 0) {
++                unknown++;
++                return;
++            }
++
++            float c[3] = {};
++            for (uint32_t p : patch.paint) {
++                for (int k = 0; k < 3; k++) {
++                    c[k] += float((p >> (k * 8)) & 255) / (255.0f * 6.0f);
++                }
++            }
++
++            const float leafy = smooth(1.0f - 0.2f * smooth(0.12f, 0.25f, c[2] / (c[1] + 0.004f)), 1.03f, c[1] / (c[0] + 0.004f)) * (1.0f - smooth(0.52f, 0.7f, c[2] / (c[1] + 0.004f)));
++            const float green = smooth(0.04f, 0.24f, (c[1] - std::max(c[0] * 0.96f, c[2] * 1.05f)) / (c[1] + 0.04f)) * smooth(0.03f, 0.12f, c[1]);
++            if (level ? (earth || (green < 0.3f)) : (leafy < 0.5f)) {
++                return;
++            }
++
++            const uint64_t name = nameAt(center);
++            now[name] = { { center[0], center[1], center[2] }, (!level && (value < 1.0f)) ? 95.0f : 0.0f, value, ground, level, fresh, grown };
++        }
++
++        void keep(const ConkerEffects::Patch &patch, const float (&center)[3], float grown) {
++            const uint64_t name = nameAt(center);
++            const auto it = before.find(name);
++            if (it != before.end()) {
++                Plant plant = it->second;
++                plant.grown = grown;
++                now.try_emplace(name, plant);
++            }
++        }
++
++        static uint64_t nameAt(const float (&center)[3]) {
++            return (uint64_t(int64_t(std::lround(center[0] * 0.5f)) & 0xFFFFF) << 40) ^ (uint64_t(int64_t(std::lround(center[1] * 0.5f)) & 0xFFFFF) << 20) ^ uint64_t(int64_t(std::lround(center[2] * 0.5f)) & 0xFFFFF);
++        }
++
++        template <typename Seen> void end(const interop::ConkerEffectsCB &c, Seen &&groundSeen) {
++            camera = c;
++            const float moved = std::abs(c.lightAndAO.x - cameraBefore.lightAndAO.x) + std::abs(c.lightAndAO.y - cameraBefore.lightAndAO.y) + std::abs(c.lightAndAO.z - cameraBefore.lightAndAO.z);
++            const float turned = c.extra.x * cameraBefore.extra.x + c.extra.y * cameraBefore.extra.y + c.extra.z * cameraBefore.extra.z;
++            bool root;
++            cut = ((frames > 0) && (moved < 150.0f) && (turned > 0.9f)) ? cut + 1 : 0;
++            if (cut > 0) {
++                for (const auto &[name, plant] : now) {
++                    const int kind = plant.level ? 2 : ((plant.vine > 0.0f) ? 0 : 1);
++                    shown[kind] += (strength(plant, c, root) > 0.25f) ? 1.0 : 0.0;
++                    if ((before.find(name) == before.end()) && (strength(plant, c, root) > 0.25f) && (strength(plant, cameraBefore, root) > 0.25f)) {
++                        came[kind][plant.fresh ? ((cut < 60) ? Entering : Late) : (!root ? Edge : Distance)]++;
++                    }
++                }
++
++                for (const auto &[name, plant] : before) {
++                    if ((now.find(name) == now.end()) && (strength(plant, c, root) > 0.25f)) {
++                        went[plant.level ? 2 : ((plant.vine > 0.0f) ? 0 : 1)][!root ? Edge : (!groundSeen(plant.ground) ? Piece : Distance)]++;
++                    }
++                }
++            }
++
++            uint32_t sudden = 0;
++            for (int k = 0; k < 3; k++) {
++                sudden += came[k][Late] + went[k][Piece];
++            }
++
++            if (sudden > told + 40) {
++                std::printf("[plants] sudden: %u, %u after a cut, %zu there, %zu before\n", sudden - told, cut, now.size(), before.size());
++            }
++
++            told = ((frames + 1) % 60 == 0) ? 0 : sudden;
++            frames++;
++            before.swap(now);
++            now.clear();
++            cameraBefore = c;
++            if ((frames % 60) == 0) {
++                static const char *Kinds[3] = { "vines", "leaves", "grass" };
++                std::printf("[plants] %u frames, paint unknown %.1f%%", frames, 100.0 * unknown / std::max(all, 1u));
++                for (int k = 0; k < 3; k++) {
++                    std::printf(" | %s shown %.0f came entering %u edge %u late %u other %u went edge %u piece %u other %u", Kinds[k], shown[k] / 60.0, came[k][Entering], came[k][Edge], came[k][Late], came[k][Distance], went[k][Edge], went[k][Piece], went[k][Distance]);
++                    shown[k] = 0.0;
++                    std::fill(came[k], came[k] + Causes, 0u);
++                    std::fill(went[k], went[k] + Causes, 0u);
++                }
++
++                std::printf("\n");
++                unknown = all = 0;
++            }
++        }
++    };
++
++    static ConkerPlantWatch conkerPlantWatch;
 +
 +    static void addPatches(const DrawData &drawData, const ConkerEffects::Surface *surfaces, uint32_t surfaceCount, const interop::ConkerEffectsCB &c, std::vector<ConkerEffects::Patch> &patches, uint32_t (&counts)[3]) {
 +        const float Across = 40.0f, Furthest = 6000.0f, OnlyVines = 2300.0f, NoGrass = 3400.0f;
@@ -4460,6 +4623,51 @@
 +        auto inSight = [&](const float (&v)[3], float radius) {
 +            const float w = -v[2];
 +            return (w > -radius) && (w < Furthest + radius) && (std::abs(v[0]) * c.projection.x - w < radius * sideX) && (std::abs(v[1]) * c.projection.y - w < radius * sideY);
++        };
++
++        // How far down from its root a vine can hang (as in ConkerBladeVS): it's in sight for as long as its end is.
++        auto hanging = [](float w) { return 140.0f * (0.5f + 0.5f * std::clamp(w / 900.0f, 1.0f, 4.0f)); };
++        auto vineInSight = [&](const float (&p)[3], float radius) {
++            float v[3];
++            toView(p, v);
++            const float half = hanging(-v[2] + radius) * 0.5f;
++            const float middle[3] = { p[0], p[1] - half, p[2] };
++            toView(middle, v);
++            return inSight(v, half + radius);
++        };
++
++        // What wasn't there in the picture before grows in, and what isn't any more shrinks, unless it was out of the picture: the game
++        // leaves pieces of the level out and has them back as the camera moves, and what's far away isn't worked out at once.
++        struct Shown {
++            uint64_t ground;
++            uint32_t row, place;
++        };
++
++        static std::vector<Shown> shownNow, shownBefore;
++        static std::unordered_map<uint64_t, uint64_t> nameOf; // of each triangle as it's modelled, the ground it was last
++        static interop::ConkerEffectsCB before;
++        static std::chrono::steady_clock::time_point last;
++        const auto began = std::chrono::steady_clock::now();
++        const float step1 = std::clamp(std::chrono::duration<float>(began - last).count(), 0.0f, 0.05f) / 0.45f;
++        const float jumped = std::hypot(c.lightAndAO.x - before.lightAndAO.x, c.lightAndAO.y - before.lightAndAO.y, c.lightAndAO.z - before.lightAndAO.z);
++        const bool cut = (jumped > 150.0f) || (c.extra.x * before.extra.x + c.extra.y * before.extra.y + c.extra.z * before.extra.z < 0.9f);
++        last = began;
++        if (cut && ConkerPlantWatch::on()) {
++            std::printf("[plants] a cut: %.0f away, turned %.3f, %.2f s after, %zu were there\n", jumped, c.extra.x * before.extra.x + c.extra.y * before.extra.y + c.extra.z * before.extra.z, step1 * 0.45f, shownNow.size());
++        }
++
++        shownBefore.swap(shownNow);
++        shownNow.clear();
++        auto wasInSight = [&](const float (&p)[3], float below) {
++            const interop::float4 *were[3] = { &before.blur, &before.shadowDepth, &before.extra };
++            float top[3], end[3];
++            for (int i = 0; i < 3; i++) {
++                top[i] = were[i]->x * p[0] + were[i]->y * p[1] + were[i]->z * p[2] + were[i]->w;
++                end[i] = top[i] - were[i]->y * below;
++            }
++
++            auto inside = [&](const float (&v)[3]) { return (-v[2] > 10.0f) && (std::abs(v[0]) * before.projection.x < -v[2]) && (std::abs(v[1]) * before.projection.y < -v[2]); };
++            return inside(top) || ((below > 0.0f) && inside(end));
 +        };
 +
 +        static std::unordered_map<uint64_t, ConkerGround> grounds;
@@ -4486,6 +4694,12 @@
 +        auto until = latest;
 +        uint32_t made = 0;
 +        bool late = false;
++        auto show = [&](const ConkerEffects::Patch &patch, float ahead, float grown) {
++            auto &list = found[(ahead < From[0]) ? 0 : ((ahead < From[1]) ? 1 : 2)];
++            list.push_back(patch);
++            list.back().corner.w += 1024.0f * std::round((1.0f - grown) * 63.0f); // (what it's told apart by is below that)
++        };
++
 +        // One triangle. Early: before it comes into sight, only to have it worked out by then; false when there was no time for all of it.
 +        auto grow = [&](const ConkerEffects::Surface &surface, uint32_t t, bool early) {
 +            float p[3][3];
@@ -4516,7 +4730,8 @@
 +            auto away = [&](const float (&q)[3]) { return std::hypot(q[0] - middle[0], q[1] - middle[1], q[2] - middle[2]); };
 +            const float radius = std::max({ away(p[0]), away(p[1]), away(p[2]) });
 +            toView(middle, v);
-+            const bool seen = inSight(v, radius + 20.0f);
++            const bool upright = std::abs(ab[2] * ac[0] - ab[0] * ac[2]) <= std::hypot(ab[1] * ac[2] - ab[2] * ac[1], ab[2] * ac[0] - ab[0] * ac[2], ab[0] * ac[1] - ab[1] * ac[0]) * 0.55f;
++            const bool seen = inSight(v, radius + 20.0f) || (upright && vineInSight(middle, radius + 20.0f));
 +            if (early ? (seen || (std::hypot(v[0], v[1], v[2]) > NoGrass + radius)) : !seen) {
 +                return true;
 +            }
@@ -4549,7 +4764,6 @@
 +
 +            const int n = std::clamp(int(std::ceil(std::sqrt(area * 2.0f) / Across)), 1, 160);
 +            const float step = 1.0f / float(n);
-+            const float seed = std::fmod(std::abs(middle[0] * 1.37f + middle[1] * 3.11f + middle[2] * 2.23f), 811.0f);
 +            // (Known by its corners as they're modelled: where the camera is leaves its traces in the last digits of the world's.)
 +            float model[9 + 12];
 +            for (int i = 0; i < 3; i++) {
@@ -4561,6 +4775,8 @@
 +                model[9 + i] = std::round(placed[i / 3][i % 3] * ((i < 9) ? 16.0f : 0.125f)) + 0.0f;
 +            }
 +
++            const uint64_t modelled = XXH3_64bits(model, sizeof(float) * 9) ^ uint64_t(n);
++            const float seed = std::fmod(std::abs((model[0] + model[3] + model[6]) * 0.4567f + (model[1] + model[4] + model[7]) * 1.0367f + (model[2] + model[5] + model[8]) * 0.7433f), 811.0f);
 +            uint64_t key = XXH3_64bits(model, sizeof(model)) ^ (uint64_t(surface.kind * 100.0f) * 0x9E3779B97F4A7C15ull);
 +            ConkerPaint paint;
 +            const bool paintable = (surface.call != nullptr) && ConkerPaint::begin(paint, drawData, *static_cast<const GameCall *>(surface.call), &drawData.faceIndices[surface.indexStart + t * 3]);
@@ -4576,11 +4792,29 @@
 +                ground.again = now + 20;
 +                if (fresh || ready) {
 +                    rt64_conker_spent[5] += fresh ? 1.0 : 1000.0; // testing
-+                    for (const auto &row : ground.rows) {
-+                        keptPatches -= row.size();
++                    // (Worked out again, or under another name: what's grown stays so.)
++                    if (fresh) {
++                        ground.rows.assign(n, {});
++                        const auto [name, first] = nameOf.try_emplace(modelled, key);
++                        const auto other = first ? grounds.end() : grounds.find(name->second);
++                        if ((other != grounds.end()) && (name->second != key) && (other->second.seen + 1 >= now) && (other->second.rows.size() == size_t(n))) {
++                            for (int i = 0; i < n; i++) {
++                                ground.rows[i] = other->second.rows[i];
++                                keptPatches += ground.rows[i].size();
++                            }
++
++                            other->second.replaced = true;
++                        }
++
++                        name->second = key;
 +                    }
 +
-+                    ground.rows.assign(n, {});
++                    for (auto &row : ground.rows) {
++                        for (ConkerGround::Kept &one : row) {
++                            one.checked = 0;
++                        }
++                    }
++
 +                    ground.painted = ready;
 +                    if (ready) {
 +                        paint.picture = picture;
@@ -4592,6 +4826,7 @@
 +            }
 +
 +            ground.seen = now;
++            ground.replaced = false;
 +            const float reach = radius * step, tall = (surface.kind > 4.5f) ? 2.0f : 0.0f;
 +            static std::vector<const ConkerRiver::Piece *> river;
 +            bool riverKnown = false;
@@ -4608,7 +4843,8 @@
 +                    return false;
 +                }
 +
-+                if (!early && !inSight(v, std::hypot(ac[0], ac[1], ac[2]) * along + reach * 2.0f + 25.0f)) {
++                const float rowReach = std::hypot(ac[0], ac[1], ac[2]) * along + reach * 2.0f + 25.0f;
++                if (!early && !inSight(v, rowReach) && (level || !vineInSight(rowAt, rowReach))) {
 +                    continue;
 +                }
 +
@@ -4623,7 +4859,8 @@
 +                        }
 +
 +                        toView(center, v);
-+                        if (early ? (-v[2] - reach > NoGrass) : !inSight(v, reach + 25.0f)) {
++                        const bool rootSeen = early || inSight(v, reach + 25.0f);
++                        if (early ? (-v[2] - reach > NoGrass) : (!rootSeen && (level || !vineInSight(center, reach + 25.0f)))) {
 +                            continue;
 +                        }
 +
@@ -4633,18 +4870,25 @@
 +                        }
 +
 +                        ConkerGround::Kept &one = row[size_t(j) * 2 + flip];
++                        const bool unmade = one.patch.first.w == 0.0f;
++                        bool stale = false;
 +                        if (one.checked == 0) {
 +                            // (Too much that's new at once: what's far away can wait for the next picture.)
 +                            if (!early && ((++made % 32) == 0)) {
 +                                late = std::chrono::steady_clock::now() > latest;
 +                            }
 +
-+                            if (late && (-v[2] - reach > From[1])) {
++                            // (What's only worked out again stays as it was until then.)
++                            stale = late && (-v[2] - reach > From[1]);
++                            if (stale && (one.patch.first.w == 0.0f)) {
 +                                continue;
 +                            }
++                        }
++
++                        if ((one.checked == 0) && !stale) {
 +
 +                            // Some of the walls have a vine hanging down them, and far away that's all there is.
-+                            const float number = std::fmod(seed + float(i) * 17.13f + float(j) * 41.77f + float(flip) * 7.7f, 811.0f);
++                            const float number = std::floor(std::fmod(seed + float(i) * 17.13f + float(j) * 41.77f + float(flip) * 7.7f, 811.0f) * 64.0f) / 64.0f;
 +                            const float chance = std::sin(number * 12.9898f + 4.1f) * 43758.547f;
 +                            const float often = 0.4f * std::min(area * step * step / 500.0f, 1.0f);
 +                            one.vine = level ? 1.0f : std::min((chance - std::floor(chance)) / std::max(often, 0.01f), 1.0f);
@@ -4655,9 +4899,14 @@
 +                            }
 +                        }
 +
++                        // (Only what hangs down is in sight there, and nothing does.)
++                        if (!rootSeen && (one.vine >= 1.0f)) {
++                            continue;
++                        }
++
 +                        const float ahead = -v[2] - reach;
 +                        if ((ahead > (level ? NoGrass : OnlyVines)) && (one.vine >= std::min(1.0f, OnlyVines * 1.3f / ahead * OnlyVines / ahead))) {
-+                            one.checked = std::max(one.checked, 1u);
++                            one.checked = stale ? 0 : std::max(one.checked, 1u);
 +                            continue;
 +                        }
 +
@@ -4671,8 +4920,20 @@
 +                            one.checked = conkerRiver.changes + 1;
 +                        }
 +
++                        one.checked = stale ? 0 : one.checked;
++
 +                        if (!one.wet && !early) {
-+                            found[(ahead < From[0]) ? 0 : ((ahead < From[1]) ? 1 : 2)].push_back(one.patch);
++                            if (one.shown + 1 != now) {
++                                one.grown = (!cut && wasInSight(center, (!level && (one.vine < 1.0f)) ? hanging(-v[2]) * 0.7f : 0.0f)) ? 0.0f : 1.0f;
++                            }
++
++                            one.grown = std::min(one.grown + step1, 1.0f);
++                            one.shown = now;
++                            show(one.patch, ahead, one.grown);
++                            shownNow.push_back({ key, uint32_t(i), uint32_t(j) * 2 + flip });
++                            if (ConkerPlantWatch::on()) {
++                                conkerPlantWatch.add(one.patch, center, key, level, (surface.kind > 4.1f) && (surface.kind < 4.5f), one.vine, unmade, one.grown);
++                            }
 +                        }
 +                    }
 +                }
@@ -4690,6 +4951,48 @@
 +            for (uint32_t t = 0; grows(surfaces[s]) && (t < surfaces[s].faceCount); t++, triangles++) {
 +                grow(surfaces[s], t, false);
 +            }
++        }
++
++        // What was there and isn't any more.
++        uint64_t lastName = 0;
++        ConkerGround *lastGround = nullptr;
++        for (size_t s = 0; !cut && (s < shownBefore.size()); s++) {
++            const Shown &was = shownBefore[s];
++            if ((lastGround == nullptr) || (was.ground != lastName)) {
++                const auto it = grounds.find(was.ground);
++                lastName = was.ground;
++                lastGround = (it != grounds.end()) ? &it->second : nullptr;
++            }
++
++            if ((lastGround == nullptr) || lastGround->replaced || (was.row >= lastGround->rows.size()) || (was.place >= lastGround->rows[was.row].size())) {
++                continue;
++            }
++
++            ConkerGround::Kept &one = lastGround->rows[was.row][was.place];
++            if ((one.shown == now) || (one.patch.first.w == 0.0f) || (one.grown <= step1)) {
++                continue;
++            }
++
++            const ConkerEffects::Patch &patch = one.patch;
++            const float center[3] = { patch.corner.x + (patch.first.x + patch.second.x) / 3.0f, patch.corner.y + (patch.first.y + patch.second.y) / 3.0f, patch.corner.z + (patch.first.z + patch.second.z) / 3.0f };
++            float v[3];
++            toView(center, v);
++            if (!inSight(v, 60.0f) && ((one.vine >= 1.0f) || !vineInSight(center, 60.0f))) {
++                continue;
++            }
++
++            one.grown -= step1;
++            one.shown = now;
++            show(patch, -v[2] - 20.0f, one.grown);
++            shownNow.push_back(was);
++            if (ConkerPlantWatch::on()) {
++                conkerPlantWatch.keep(patch, center, one.grown);
++            }
++        }
++
++        before = c;
++        if (nameOf.size() > 200000) {
++            nameOf.clear();
 +        }
 +
 +        // What's beside and behind the camera, some of it each time: turning around, it's there.
@@ -4723,6 +5026,10 @@
 +                next = time ? 0 : next;
 +                rest = (done > triangles) ? 40 : 0; // (all of it is known)
 +            }
++        }
++
++        if (ConkerPlantWatch::on()) {
++            conkerPlantWatch.end(c, [&](uint64_t key) { const auto it = grounds.find(key); return (it != grounds.end()) && (it->second.seen == now); });
 +        }
 +
 +        size_t room = ConkerEffects::MostPatches - std::min(patches.size(), size_t(ConkerEffects::MostPatches));
@@ -6082,7 +6389,7 @@
      // RasterScene
  
      RasterScene::RasterScene() { }
-@@ -172,6 +2817,32 @@
+@@ -172,6 +3118,32 @@
          instanceDrawCallVector.clear();
          hitGroupVector.clear();
          renderIndicesVector.clear();
@@ -6115,7 +6422,7 @@
          rspSmoothNormalVector.clear();
          frameParams.viewUbershaders = ubershadersVisible;
          frameParams.ditherNoiseStrength = ditherNoiseStrength;
-@@ -220,6 +2891,27 @@
+@@ -220,6 +3192,27 @@
          textureCacheSize = static_cast<uint32_t>(textureCacheTextures.size());
          textureCacheGlobalVersion = textureCache->textureMap.globalVersion;
          textureCacheReplacementMapEnabled = textureCache->textureMap.replacementMapEnabled;
@@ -6143,7 +6450,7 @@
          dynamicTextureViewVector.clear();
          dynamicTextureBarrierVector.clear();
      }
-@@ -383,6 +3075,23 @@
+@@ -383,6 +3376,23 @@
          descCommonSet->setBuffer(descCommonSet->DynamicRenderParams, drawBuffers->renderParamsBuffer.get(), RenderBufferStructuredView(sizeof(interop::RenderParams)));
          descCommonSet->setBuffer(descCommonSet->CBFDPixelLightSets, drawBuffers->cbfdPixelLightSetsBuffer.get(), RenderBufferStructuredView(sizeof(interop::CBFDPixelLightSet)));
  
@@ -6167,7 +6474,7 @@
          // Make sure the versions vector matches the texture cache size.
          descriptorTextureVersions.resize(textureCacheSize, 0);
  
-@@ -656,6 +3365,104 @@
+@@ -656,6 +3666,104 @@
                  switchToGraphicsPipeline();
                  break;
              };
@@ -6272,7 +6579,7 @@
              default:
                  // Do nothing.
                  break;
-@@ -1253,6 +4060,10 @@
+@@ -1253,6 +4361,10 @@
      }
  
      void FramebufferRenderer::recordFramebuffer(RenderWorker *worker, uint32_t framebufferIndex) {
@@ -6283,7 +6590,7 @@
          // Submit all transition barriers first.
          thread_local std::vector<RenderTextureBarrier> startBarriers;
          startBarriers.clear();
-@@ -1487,6 +4298,10 @@
+@@ -1487,6 +4599,10 @@
          InstanceDrawCall instanceDrawCall;
          interop::RenderIndices renderIndices;
          uint32_t globalCallIndex = 0;
@@ -6294,7 +6601,7 @@
          const float wideWidth = p.fbWidth * p.resolutionScale.x;
          const float originalWidth = p.fbWidth * p.resolutionScale.y;
          const float commonHeight = float(p.targetHeight);
-@@ -1539,6 +4354,95 @@
+@@ -1539,6 +4655,95 @@
              }
          }
  
@@ -6390,7 +6697,7 @@
          for (uint32_t pr = 0; (pr < fbPair.projectionCount) && (globalCallIndex < p.maxGameCall); pr++) {
              const Projection &proj = fbPair.projections[pr];
              if (proj.scissorRect.isNull()) {
-@@ -1614,8 +4518,12 @@
+@@ -1614,8 +4819,12 @@
                  viewportClip = convertViewportRect(viewport.rect(viewportClipRatios), p.resolutionScale, p.fbWidth, projInvRatioScale, extOriginPercentage, 0.0f, viewportOrigin, viewportOrigin);
              }
  
@@ -6403,7 +6710,7 @@
                  renderIndices.instanceIndex = call.callDesc.callIndex;
                  renderIndices.faceIndicesStart = call.meshDesc.faceIndicesStart;
                  renderIndices.rdpTileIndex = call.callDesc.tileIndex;
-@@ -1775,8 +4683,8 @@
+@@ -1775,8 +4984,8 @@
                              // The call's scissor spans the whole width of the framebuffer pair scissor. The rect must not be using extended origins.
                              const bool regularOrigins = (call.callDesc.rectLeftOrigin == G_EX_ORIGIN_NONE) && (call.callDesc.rectRightOrigin == G_EX_ORIGIN_NONE);
                              const bool coversScissorWidth = regularOrigins && (call.callDesc.rect.ulx <= fbPair.scissorRect.ulx) && (call.callDesc.rect.lrx >= fbPair.scissorRect.lrx);
@@ -6414,7 +6721,7 @@
                                  invRatioScale = 1.0f;
                              }
                              else {
-@@ -1825,7 +4733,7 @@
+@@ -1825,7 +5034,7 @@
                              }
  
                              // Zoomed: stretched to the width above, and scaled as much vertically about the middle of the scissor.
@@ -6423,7 +6730,7 @@
                                  const float middle = ((call.callDesc.scissorRect.uly + call.callDesc.scissorRect.lry) / 8.0f) * p.resolutionScale.y;
                                  viewportRect.y = middle + (viewportRect.y - middle) * aspectRatioScale;
                                  viewportRect.height *= aspectRatioScale;
-@@ -1873,6 +4781,32 @@
+@@ -1873,6 +5082,32 @@
                      }
                  }
  
@@ -6456,7 +6763,7 @@
                  // Determine to use the draw call either in the RT scene or the raster scene.
                  const uint32_t instanceIndex = static_cast<uint32_t>(instanceDrawCallVector.size());
  #           if RT_ENABLED
-@@ -1934,6 +4868,373 @@
+@@ -1934,6 +5169,373 @@
  
                  instanceDrawCallVector.push_back(instanceDrawCall);
                  globalCallIndex++;
@@ -6830,7 +7137,7 @@
              }
          }
  
-@@ -1943,7 +5244,60 @@
+@@ -1943,7 +5545,60 @@
          checkRasterScene(rasterScene);
      }
  
@@ -6891,7 +7198,7 @@
          bool shaderViewRtEnabled = false;
          std::vector<BufferUploader::Upload> shaderUploads = {
              { renderIndicesVector.data(), { 0, renderIndicesVector.size() }, sizeof(interop::RenderIndices), RenderBufferFlag::STORAGE, { }, &renderIndicesBuffer},
-@@ -2100,4 +5454,4 @@
+@@ -2100,4 +5755,4 @@
          unsigned int im3dVertexCount;
      };
  };
@@ -6900,7 +7207,7 @@
 +*/
 --- a/src/render/rt64_framebuffer_renderer.h
 +++ b/src/render/rt64_framebuffer_renderer.h
-@@ -17,6 +18,7 @@
+@@ -17,6 +17,7 @@
  #include "shared/rt64_render_params.h"
  
  #include "rt64_buffer_uploader.h"
@@ -6908,7 +7215,7 @@
  #include "rt64_descriptor_sets.h"
  #include "rt64_framebuffer_renderer_call.h"
  #include "rt64_raster_shader_cache.h"
-@@ -121,6 +123,54 @@
+@@ -121,6 +122,54 @@
              RenderViewport viewport;
          };
  
@@ -6963,7 +7270,7 @@
          std::vector<Framebuffer> framebufferVector;
          std::vector<BufferUploader *> pendingUploaders;
          uint32_t framebufferCount = 0;
-@@ -148,6 +198,7 @@
+@@ -148,6 +197,7 @@
              bool postBlendNoise;
              bool postBlendNoiseNegative;
              uint32_t maxGameCall;
@@ -6971,7 +7278,7 @@
              float conkerNativeSqueeze = 1.0f; // Conker: see State::fullSync (the native picture for the pause background)
          };
  
-@@ -168,6 +219,12 @@
+@@ -168,6 +218,12 @@
          bool submitDepthAccess(RenderWorker *worker, RenderFramebufferStorage *fbStorage, bool readOnly, bool &depthState);
          void submitRasterScene(RenderWorker *worker, const Framebuffer &framebuffer, RenderFramebufferStorage *fbStorage, const RasterScene &rasterScene, bool &depthState);
          void addFramebuffer(const DrawParams &p);
@@ -6986,7 +7293,7 @@
          void recordFramebuffer(RenderWorker *worker, uint32_t framebufferIndex);
 --- a/src/render/rt64_framebuffer_renderer_call.h
 +++ b/src/render/rt64_framebuffer_renderer_call.h
-@@ -7,6 +8,7 @@
+@@ -7,6 +7,7 @@
  #include <stdint.h>
  
  #include "render/rt64_shader_common.h"
@@ -6994,7 +7301,7 @@
  #include "shared/rt64_rsp_vertex_test_z.h"
  
  namespace RT64 {
-@@ -18,7 +20,14 @@
+@@ -18,7 +19,14 @@
              RawTriangles,
              RegularRect,
              FillRect,
@@ -7010,7 +7317,7 @@
          };
  
          Type type;
-@@ -53,6 +62,31 @@
+@@ -53,6 +61,31 @@
              } clearRect;
  
              interop::RSPVertexTestZCB vertexTestZ;
@@ -7044,7 +7351,7 @@
          InstanceDrawCall() {
 --- a/src/render/rt64_shader_library.cpp
 +++ b/src/render/rt64_shader_library.cpp
-@@ -40,6 +41,61 @@
+@@ -40,6 +40,61 @@
  #include "shaders/RtCopyDepthToColor4XPS.hlsl.spirv.h"
  #include "shaders/RtCopyDepthToColor8XPS.hlsl.spirv.h"
  #include "shaders/TextureCopyPS.hlsl.spirv.h"
@@ -7106,7 +7413,7 @@
  #include "shaders/TextureDecodeCS.hlsl.spirv.h"
  #include "shaders/TextureResolveSamples2XPS.hlsl.spirv.h"
  #include "shaders/TextureResolveSamples4XPS.hlsl.spirv.h"
-@@ -86,6 +142,61 @@
+@@ -86,6 +141,61 @@
  #   include "shaders/RtCopyDepthToColor4XPS.hlsl.dxil.h"
  #   include "shaders/RtCopyDepthToColor8XPS.hlsl.dxil.h"
  #   include "shaders/TextureCopyPS.hlsl.dxil.h"
@@ -7168,7 +7475,7 @@
  #   include "shaders/TextureDecodeCS.hlsl.dxil.h"
  #   include "shaders/TextureResolveSamples2XPS.hlsl.dxil.h"
  #   include "shaders/TextureResolveSamples4XPS.hlsl.dxil.h"
-@@ -131,6 +242,61 @@
+@@ -131,6 +241,61 @@
  #   include "shaders/RtCopyDepthToColor4XPS.hlsl.metal.h"
  #   include "shaders/RtCopyDepthToColor8XPS.hlsl.metal.h"
  #   include "shaders/TextureCopyPS.hlsl.metal.h"
@@ -7230,7 +7537,7 @@
  #   include "shaders/TextureDecodeCS.hlsl.metal.h"
  #   include "shaders/TextureResolveSamples2XPS.hlsl.metal.h"
  #   include "shaders/TextureResolveSamples4XPS.hlsl.metal.h"
-@@ -147,6 +313,7 @@
+@@ -147,6 +312,7 @@
  
  #include "shared/rt64_fb_common.h"
  #include "shared/rt64_fb_reinterpret.h"
@@ -7238,7 +7545,7 @@
  #include "shared/rt64_texture_copy.h"
  #include "shared/rt64_video_interface.h"
  
-@@ -896,6 +1063,386 @@
+@@ -896,6 +1062,386 @@
              rspVertexTestZMS.pipeline = device->createComputePipeline(RenderComputePipelineDesc(rspVertexTestZMS.pipelineLayout.get(), computeShaderMS.get(), 1, 1, 1));
          }
  
@@ -7627,7 +7934,7 @@
              TextureCopyDescriptorSet descriptorSet;
 --- a/src/render/rt64_shader_library.h
 +++ b/src/render/rt64_shader_library.h
-@@ -21,6 +22,45 @@
+@@ -21,6 +21,45 @@
          ShaderRecord bicubicScaling;
          ShaderRecord boxFilter;
          ShaderRecord compose;
@@ -7675,7 +7982,7 @@
          ShaderRecord fbChangesDrawColor;
 --- /dev/null
 +++ b/src/shaders/ConkerEffectsPS.hlsl
-@@ -0,0 +2,2149 @@
+@@ -0,0 +1,2150 @@
 +//
 +// RT64
 +//
@@ -8650,7 +8957,8 @@
 +// casts its shadow into the joints and cracks. The picture (gInput) has the level as it's painted, and nothing else yet.
 +float4 PSMain(in float4 pos : SV_Position, in float3 ground : TEXCOORD0, in float2 uv : TEXCOORD1, in nointerpolation float4 wrap : TEXCOORD2, in nointerpolation float4 ends : TEXCOORD3) : SV_TARGET {
 +    const float w = -ground.z;
-+    const float fade = 1.0f - smoothstep(lerp(3500.0f, 1500.0f, saturate(FrParams.conkerEase)), lerp(8000.0f, 3500.0f, saturate(FrParams.conkerEase)), w);
++    const float risen = 1.0f - frac(ends.z) / 0.49f; // (it comes little by little)
++    const float fade = risen * (1.0f - smoothstep(lerp(3500.0f, 1500.0f, saturate(FrParams.conkerEase)), lerp(8000.0f, 3500.0f, saturate(FrParams.conkerEase)), w));
 +    const float3 px = ddx(ground), py = ddy(ground);
 +    // (What's cut out has holes: what's seen through them isn't part of it.)
 +    if ((ends.z > 0.5f) && (gNearDepth.SampleLevel(gLinear, screenOf(ground), 0) - w > max(2.0f, w * 0.006f) + (abs(px.z) + abs(py.z)) * 1.5f)) {
@@ -8671,7 +8979,7 @@
 +    const float3 view = normalize(-ground);
 +    const float3 normal = normalize(out3) * (dot(out3, view) < 0.0f ? -1.0f : 1.0f);
 +    const float facing = dot(normal, view);
-+    const float size = min(sqrt(sqrt(area)), 7.0f), deep = size * ConkerHeightRange;
++    const float size = min(sqrt(sqrt(area)), 7.0f), deep = size * ConkerHeightRange * risen;
 +
 +    // As fine as the picture can show from here.
 +    const float2 finer = ConkerHeightSize / wrap.xy;
@@ -9827,7 +10135,7 @@
 +#endif
 --- /dev/null
 +++ b/src/shaders/ConkerReflectionVS.hlsl
-@@ -0,0 +2,18 @@
+@@ -0,0 +1,18 @@
 +//
 +// RT64
 +//
@@ -9848,7 +10156,7 @@
 +}
 --- /dev/null
 +++ b/src/shaders/ConkerShadowVS.hlsl
-@@ -0,0 +2,16 @@
+@@ -0,0 +1,16 @@
 +//
 +// RT64
 +//
@@ -9867,7 +10175,7 @@
 +}
 --- /dev/null
 +++ b/src/shaders/ConkerGrassVS.hlsl
-@@ -0,0 +2,28 @@
+@@ -0,0 +1,28 @@
 +//
 +// RT64
 +//
@@ -9898,7 +10206,7 @@
 +}
 --- /dev/null
 +++ b/src/shaders/ConkerCarveVS.hlsl
-@@ -0,0 +2,28 @@
+@@ -0,0 +1,28 @@
 +//
 +// RT64
 +//
@@ -9929,7 +10237,7 @@
 +}
 --- /dev/null
 +++ b/src/shaders/ConkerMotesVS.hlsl
-@@ -0,0 +2,46 @@
+@@ -0,0 +1,46 @@
 +//
 +// RT64
 +//
@@ -9978,7 +10286,7 @@
 +}
 --- /dev/null
 +++ b/src/shaders/ConkerPaint.hlsli
-@@ -0,0 +2,32 @@
+@@ -0,0 +1,32 @@
 +//
 +// Conker: how the level is painted at a patch of it (Patch.paint in render/rt64_conker_effects.h).
 +//
@@ -10013,7 +10321,7 @@
 +}
 --- /dev/null
 +++ b/src/shaders/ConkerBladeVS.hlsl
-@@ -0,0 +2,425 @@
+@@ -0,0 +1,433 @@
 +//
 +// RT64
 +//
@@ -10079,6 +10387,8 @@
 +    on = 0.0f;
 +
 +    const uint blade = vertex / 12u, part = vertex % 12u;
++    // (Which one it is, and above that how much of it there isn't yet, or any more.)
++    const float less = floor(corner.w / 1024.0f), number = corner.w - less * 1024.0f;
 +    const float3 eye = gConstants.lightAndAO.xyz;
 +    float3 normal = normalize(cross(first.xyz, second.xyz));
 +    normal = dot(normal, eye - corner.xyz) < 0.0f ? -normal : normal;
@@ -10108,9 +10418,9 @@
 +    }
 +
 +    // Some walls' patches have a vine hanging down them: a stem of four pieces, and eight leaves along it.
-+    const float4 v = random4(float2(corner.w + 3.3f, 91.7f)), v2 = random4(float2(corner.w + 51.9f, 23.1f));
++    const float4 v = random4(float2(number + 3.3f, 91.7f)), v2 = random4(float2(number + 51.9f, 23.1f));
 +
-+    const float4 r = random4(float2(corner.w, float(blade) * 7.31f + 1.7f)), s = random4(float2(float(blade) * 3.17f + 5.1f, corner.w + 19.3f));
++    const float4 r = random4(float2(number, float(blade) * 7.31f + 1.7f)), s = random4(float2(float(blade) * 3.17f + 5.1f, number + 19.3f));
 +    // On earth there are fallen leaves, a stone here and there and tufts of dry grass; in the grass, tufts and flowers.
 +    int kind = KIND_GRASS;
 +    bool tuft = false;
@@ -10174,6 +10484,12 @@
 +    if (bank) {
 +        grown *= 1.0f - smoothstep(1600.0f, 2200.0f, w);
 +    }
++    else if (!ground) {
++        // (Beyond this there are only vines, and fewer of them the further away: each gets smaller up to where it's left out.)
++        grown *= vine ? 1.0f - smoothstep(0.78f, 0.98f, w / (2300.0f * sqrt(1.3f / max(frac(second.w * 0.5f) * 2.0f, 0.01f)))) : 1.0f - smoothstep(1900.0f, 2600.0f, w);
++    }
++
++    grown *= (1.0f - less / 63.0f) * saturate(gConstants.params.z - float(blade));
 +
 +    // (A leaf right in front of the camera would hide half of what's there.)
 +    if (!ground) {
@@ -10441,7 +10757,7 @@
 +}
 --- /dev/null
 +++ b/src/shaders/ConkerBladePS.hlsl
-@@ -0,0 +2,28 @@
+@@ -0,0 +1,28 @@
 +//
 +// RT64
 +//
@@ -10472,7 +10788,7 @@
 +}
 --- /dev/null
 +++ b/src/shaders/ConkerBumpVS.hlsl
-@@ -0,0 +2,98 @@
+@@ -0,0 +1,98 @@
 +//
 +// RT64
 +//
@@ -10573,7 +10889,7 @@
 +}
 --- /dev/null
 +++ b/src/shaders/ConkerBumpPS.hlsl
-@@ -0,0 +2,26 @@
+@@ -0,0 +1,26 @@
 +//
 +// RT64
 +//
@@ -10602,7 +10918,7 @@
 +}
 --- /dev/null
 +++ b/src/shaders/ConkerFurVS.hlsl
-@@ -0,0 +2,39 @@
+@@ -0,0 +1,39 @@
 +//
 +// RT64
 +//
@@ -10644,7 +10960,7 @@
 +}
 --- /dev/null
 +++ b/src/shaders/ConkerFurPS.hlsl
-@@ -0,0 +2,150 @@
+@@ -0,0 +1,150 @@
 +//
 +// RT64
 +//
@@ -10797,7 +11113,7 @@
 +}
 --- /dev/null
 +++ b/src/shaders/ConkerHeavens.hlsli
-@@ -0,0 +2,226 @@
+@@ -0,0 +1,226 @@
 +//
 +// RT64
 +//
@@ -11026,7 +11342,7 @@
 +}
 --- /dev/null
 +++ b/src/shaders/ConkerFlyerVS.hlsl
-@@ -0,0 +2,74 @@
+@@ -0,0 +1,74 @@
 +//
 +// RT64
 +//
@@ -11103,7 +11419,7 @@
 +}
 --- /dev/null
 +++ b/src/shaders/ConkerBeeVS.hlsl
-@@ -0,0 +2,72 @@
+@@ -0,0 +1,72 @@
 +//
 +// RT64
 +//
@@ -11178,7 +11494,7 @@
 +}
 --- /dev/null
 +++ b/src/shaders/ConkerBeePS.hlsl
-@@ -0,0 +2,47 @@
+@@ -0,0 +1,47 @@
 +//
 +// RT64
 +//
@@ -11228,7 +11544,7 @@
 +}
 --- /dev/null
 +++ b/src/render/rt64_conker_fur.inc
-@@ -0,0 +2,13 @@
+@@ -0,0 +1,13 @@
 +            { 0x46c140ea4d64880cull, 2.8f }, // Conker: head and tail
 +            { 0x87a1dfa8f7dd3331ull, 2.1f }, // cheeks
 +            { 0xf51b8d3cd40b2701ull, 1.7f }, // legs
@@ -11244,7 +11560,7 @@
 +            { 0xccddf102fa99358dull, 1.6f }, // the trim of the Christmas hats
 --- /dev/null
 +++ b/src/render/rt64_conker_metal.inc
-@@ -0,0 +2,132 @@
+@@ -0,0 +1,132 @@
 +            { 0xb01f538ae684124dull, 1.0f }, // the queen bee's crown
 +            { 0x4a6891fd54588d09ull, 1.0f },
 +            { 0x32887d0135fc682dull, 1.0f },
@@ -11379,7 +11695,7 @@
 +            { 0xd77b05d662de2eb4ull, 1.0f },
 --- /dev/null
 +++ b/src/render/rt64_conker_gloss.inc
-@@ -0,0 +2,59 @@
+@@ -0,0 +1,59 @@
 +            { 0x6f9b9f53a1fc14c6ull, 1.0f }, // eyes
 +            { 0xe3ecfcd988638b6bull, 1.0f },
 +            { 0x4f0ae32a18fd2399ull, 1.0f },
@@ -11441,7 +11757,7 @@
 +            { 0xa143db47ab351665ull, 1.0f },
 --- /dev/null
 +++ b/src/render/rt64_conker_materials.inc
-@@ -0,0 +2,400 @@
+@@ -0,0 +1,400 @@
 +// What each texture is made of, by what it looks like. What is not here is only enlarged.
 +// Wood: boards, doors, crates.
 +{ 0x03d10c81ed2a3971ull, ConkerWood }, { 0x07459a364b198f56ull, ConkerWood }, { 0x0aef87ddb54cc51full, ConkerWood }, { 0x119689727946817eull, ConkerWood },
@@ -11844,7 +12160,7 @@
 +{ 0xaebad1e7359e85a1ull, ConkerHide },
 --- /dev/null
 +++ b/src/render/rt64_conker_materials.h
-@@ -0,0 +2,507 @@
+@@ -0,0 +1,507 @@
 +//
 +// RT64
 +//
@@ -12354,12 +12670,12 @@
 +}
 --- /dev/null
 +++ b/src/render/rt64_conker_fur_shapes.inc
-@@ -0,0 +2,2 @@
+@@ -0,0 +1,2 @@
 +            { 0xa14a3a61696c5c5aull, 2.6f }, // Conker: the ends of his tail
 +            { 0x2eedb0610f095f84ull, 1.7f }, // his neck
 --- /dev/null
 +++ b/src/render/rt64_conker_textures.h
-@@ -0,0 +2,103 @@
+@@ -0,0 +1,103 @@
 +//
 +// RT64
 +//
@@ -12465,7 +12781,7 @@
 +};
 --- /dev/null
 +++ b/src/render/rt64_conker_textures.cpp
-@@ -0,0 +2,950 @@
+@@ -0,0 +1,950 @@
 +//
 +// RT64
 +//
@@ -13418,7 +13734,7 @@
 +};
 --- /dev/null
 +++ b/src/shared/rt64_conker_effects.h
-@@ -0,0 +2,47 @@
+@@ -0,0 +1,47 @@
 +//
 +// RT64
 +//
@@ -13468,7 +13784,7 @@
 +#endif
 --- a/src/gbi/rt64_gbi_extended.cpp
 +++ b/src/gbi/rt64_gbi_extended.cpp
-@@ -327,7 +328,7 @@
+@@ -327,7 +327,7 @@
          }
  
          void setRectAspectV1(State *state, DisplayList **dl) {
@@ -13479,7 +13795,7 @@
  
 --- /dev/null
 +++ b/src/shaders/ConkerSeamVS.hlsl
-@@ -0,0 +2,31 @@
+@@ -0,0 +1,31 @@
 +//
 +// RT64
 +//
@@ -13513,7 +13829,7 @@
 +}
 --- a/src/render/rt64_raster_shader_cache.cpp
 +++ b/src/render/rt64_raster_shader_cache.cpp
-@@ -38,7 +39,10 @@
+@@ -38,7 +38,10 @@
          while (threadRunning) {
              ShaderDescription shaderDesc;
              bool fromPriorityQueue = false;
@@ -13525,7 +13841,7 @@
              // Check the top of the queue or wait if it's empty.
              {
                  std::unique_lock<std::mutex> queueLock(shaderCache->descQueueMutex);
-@@ -58,10 +62,12 @@
+@@ -58,10 +61,12 @@
              // Compile the shader at the top of the queue.
              if (fromPriorityQueue) {
                  assert((shaderCache->shaderUber != nullptr) && "Ubershader should've been created by the time a new shader is submitted to the cache.");
