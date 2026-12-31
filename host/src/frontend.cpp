@@ -741,9 +741,11 @@ namespace {
     // Testing aid: CONKER_INPUT_SCRIPT="seconds:buttons[:held seconds],..." presses N64
     // buttons (hex, e.g. 1000 Start, 8000 A, 4000 B) at game times (so they match at any
     // CONKER_SPEED), so test runs can get from the intro into gameplay. Stick:
-    // "seconds:x=1.0" or "y=-1".
-    struct ScriptedPress { double at, held; uint16_t buttons; float x, y, rx = 0, ry = 0; };
+    // "seconds:x=1.0" or "y=-1". "2/" in front of the seconds is player 2 (to 4), "all/" everyone up to
+    // the highest player named: their controllers then count as connected (for multiplayer matches).
+    struct ScriptedPress { double at, held; uint16_t buttons; float x, y, rx = 0, ry = 0; int player = 0; };
     std::vector<ScriptedPress> input_script;
+    int scripted_players = 0;
 
     void load_input_script() {
         const char* text = SDL_getenv("CONKER_INPUT_SCRIPT");
@@ -751,11 +753,19 @@ namespace {
             return;
         }
         std::string s(text);
+        if (s[0] == '@') { // a long one, in a file
+            std::ifstream in(s.substr(1));
+            s.assign(std::istreambuf_iterator<char>(in), std::istreambuf_iterator<char>());
+        }
         size_t pos = 0;
         while (pos < s.size()) {
             size_t end = s.find(',', pos);
             std::string item = s.substr(pos, end == std::string::npos ? std::string::npos : end - pos);
             ScriptedPress press{ 0, 0.2, 0, 0, 0, 0, 0 };
+            if (size_t slash = item.find('/'); slash != std::string::npos) {
+                press.player = item.rfind("all", 0) == 0 ? -1 : std::clamp(std::atoi(item.c_str()) - 1, 0, 3);
+                item = item.substr(slash + 1);
+            }
             size_t c1 = item.find(':');
             if (c1 != std::string::npos) {
                 press.at = std::atof(item.c_str());
@@ -771,6 +781,7 @@ namespace {
                 else if (what.rfind("y=", 0) == 0) press.y = (float)std::atof(what.c_str() + 2);
                 else press.buttons = (uint16_t)std::strtoul(what.c_str(), nullptr, 16);
                 input_script.push_back(press);
+                scripted_players = std::max(scripted_players, press.player + 1);
             }
             if (end == std::string::npos) break;
             pos = end + 1;
@@ -786,18 +797,21 @@ namespace {
         if (controller == 0) {
             conker::testing::on_controller_read();
         }
-        if (controller == 0 && !input_script.empty()) {
+        if (controller >= 0 && controller < scripted_players) {
+            ok = true;
             double t = conker::testing::game_seconds();
             float rx = 0.0f, ry = 0.0f;
             for (const ScriptedPress& press : input_script) {
-                if (t >= press.at && t < press.at + press.held) {
+                if (press.player <= 0 && t >= press.at && t < press.at + press.held) {
                     rx += press.rx;
                     ry += press.ry;
                 }
             }
-            conker::testing::set_right_stick(rx, ry);
+            if (controller == 0) {
+                conker::testing::set_right_stick(rx, ry);
+            }
             for (const ScriptedPress& press : input_script) {
-                if (t >= press.at && t < press.at + press.held) {
+                if ((press.player == controller || press.player < 0) && t >= press.at && t < press.at + press.held) {
                     static double last_logged = -1;
                     if (press.at != last_logged) {
                         last_logged = press.at;
@@ -1169,7 +1183,7 @@ ultramodern::input::connected_device_info_t conker::frontend::device_info(int co
     std::array<SDL_GameController*, max_ports> controllers{};
     int connected = 0;
     get_port_controllers(controllers, &connected);
-    if (controller_num == 0 || controller_num < connected) {
+    if (controller_num == 0 || controller_num < std::max(connected, scripted_players)) {
         return { ultramodern::input::Device::Controller, ultramodern::input::Pak::RumblePak };
     }
     return { ultramodern::input::Device::None, ultramodern::input::Pak::None };

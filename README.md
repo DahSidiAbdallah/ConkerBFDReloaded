@@ -161,7 +161,7 @@ German works the same way with the [ConkerDeutschMod](https://github.com/niehoff
 - **Uncensored ROM:** a few lines remain bleeped (in the hack itself). In Bat's Tower (cog) and It's War (Sergeant on the beach), lip-sync data is missing and a couple of lines stop early. The original ROM is unaffected.
 - **Photo Mode** (experimental): freezing mid-yo-yo can leave an orange string behind, and some hats/items sit oddly in certain poses.
 - **Light Glow:** lava only lights its surroundings in the lava arena so far.
-- **Still being tested:** Linux on real hardware, frame rates above 60, rumble, gyro, multiplayer, Face Where the Camera Looks with the shotgun, and the German, Russian and Brazilian Portuguese translations.
+- **Still being tested:** Linux on real hardware, frame rates above 60, rumble, gyro, Face Where the Camera Looks with the shotgun, and the German, Russian and Brazilian Portuguese translations.
 
 Found a bug? Please [open an issue](https://github.com/DahSidiAbdallah/ConkerBFDReloaded/issues) with what you were doing and a screenshot if possible. For ideas and feedback, head to [Discussions](https://github.com/DahSidiAbdallah/ConkerBFDReloaded/discussions).
 
