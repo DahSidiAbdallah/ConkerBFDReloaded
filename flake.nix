@@ -36,7 +36,7 @@
 
           src = fetchurl {
             url = "https://github.com/DahSidiAbdallah/ConkerBFDReloaded/releases/download/v${finalAttrs.version}/ConkerBFDReloaded-v${finalAttrs.version}-Linux.tar.gz";
-            hash = "sha256-L3e20lt720oGR+xovbMce3NEbfYaj+zMb4HeC9lTWQ8=";
+            hash = "sha256-zBusDYulGGyr0bxH7aRok/mdI6llJi19TtVLJ3iRlNA=";
           };
 
           nativeBuildInputs = [
