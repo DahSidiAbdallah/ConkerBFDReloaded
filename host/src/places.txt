@@ -258,7 +258,7 @@ bare
 [22] The other side: Gregg
 tone 1.02 1.04 1.06 0.78 0.94 1.16 1.15
 mist 0.06 0.12 0.168 1.0 40
-wet 0.255
+dull
 bare
 
 [2B] The harbour at night (multiplayer)
